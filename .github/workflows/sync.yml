@@ -1,28 +1,46 @@
-steps:
-  - name: Repository auschecken
-    uses: actions/checkout@v6
+name: Los Dartos Auto-Sync (HHEDL & EDEL)
 
-  - name: Node.js einrichten
-    uses: actions/setup-node@v6
-    with:
-      node-version: '24'
+on:
+  schedule:
+    - cron: '0 5 * * *'
+  workflow_dispatch:
 
-  - name: Abhaengigkeiten installieren
-    run: npm install
+permissions:
+  contents: write
 
-  - name: Playwright Chromium installieren
-    run: npx playwright install chromium --with-deps
+concurrency:
+  group: los-dartos-sync
+  cancel-in-progress: false
 
-  - name: HHEDL & EDEL Daten abrufen
-    run: npm run sync
+jobs:
+  sync-leagues:
+    runs-on: ubuntu-latest
 
-  - name: Aktualisierte data.json speichern
-    run: |
-      cp data.json /tmp/data.json
-      git fetch origin main
-      git reset --hard origin/main
-      mv /tmp/data.json data.json
-      git config user.name "Los Dartos Bot"
-      git config user.email "bot@los-dartos.local"
-      git add data.json
-      git diff --staged --quiet || (git commit -m "Auto-Sync: HHEDL & EDEL aktualisiert" && git push origin main)
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v6
+
+      - name: Node.js einrichten
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Abhaengigkeiten installieren
+        run: npm install
+
+      - name: Playwright Chromium installieren
+        run: npx playwright install chromium --with-deps
+
+      - name: HHEDL & EDEL Daten abrufen
+        run: npm run sync
+
+      - name: Aktualisierte data.json speichern
+        run: |
+          cp data.json /tmp/data.json
+          git fetch origin main
+          git reset --hard origin/main
+          mv /tmp/data.json data.json
+          git config user.name "Los Dartos Bot"
+          git config user.email "bot@los-dartos.local"
+          git add data.json
+          git diff --staged --quiet || (git commit -m "Auto-Sync: HHEDL & EDEL aktualisiert" && git push origin main)
