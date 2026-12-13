@@ -1,41 +1,28 @@
-name: Los Dartos Auto-Sync (HHEDL & EDEL)
+steps:
+  - name: Repository auschecken
+    uses: actions/checkout@v6
 
-on:
-  schedule:
-    # Laeuft jeden Tag um 05:00 UTC (06:00 Uhr MEZ / 07:00 Uhr MESZ)
-    - cron: '0 5 * * *'
-  workflow_dispatch:
-    # Erlaubt jederzeit manuelles Ausfuehren ueber den "Run workflow"-Button
+  - name: Node.js einrichten
+    uses: actions/setup-node@v6
+    with:
+      node-version: '24'
 
-permissions:
-  contents: write
+  - name: Abhaengigkeiten installieren
+    run: npm install
 
-jobs:
-  sync-leagues:
-    runs-on: ubuntu-latest
+  - name: Playwright Chromium installieren
+    run: npx playwright install chromium --with-deps
 
-    steps:
-      - name: Repository auschecken
-        uses: actions/checkout@v4
+  - name: HHEDL & EDEL Daten abrufen
+    run: npm run sync
 
-      - name: Node.js einrichten
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Abhaengigkeiten installieren
-        run: npm install
-
-      - name: Playwright Chromium installieren
-        run: npx playwright install chromium --with-deps
-
-      - name: HHEDL & EDEL Daten abrufen
-        run: npm run sync
-
-      - name: Aktualisierte data.json speichern
-        run: |
-          git config user.name "Los Dartos Bot"
-          git config user.email "bot@los-dartos.local"
-          git add data.json
-          git diff --staged --quiet || git commit -m "Auto-Sync: HHEDL & EDEL aktualisiert"
-          git push
+  - name: Aktualisierte data.json speichern
+    run: |
+      cp data.json /tmp/data.json
+      git fetch origin main
+      git reset --hard origin/main
+      mv /tmp/data.json data.json
+      git config user.name "Los Dartos Bot"
+      git config user.email "bot@los-dartos.local"
+      git add data.json
+      git diff --staged --quiet || (git commit -m "Auto-Sync: HHEDL & EDEL aktualisiert" && git push origin main)
