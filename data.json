@@ -1,0 +1,303 @@
+{
+  "updatedAt": "2026-12-13T19:19:15.817Z",
+  "source": {
+    "hhedlTable": "https://www.hhedl.de/tabellen.php?liga=4",
+    "hhedlSchedule": "https://www.hhedl.de/spielplan_drucken.php?liga=4",
+    "edelTable": "https://portal.3k-darts.com/frontend/events/11/event/8561/table"
+  },
+  "hhedl": {
+    "table": [
+      {
+        "rank": 1,
+        "team": "Portugal DC",
+        "games": 12,
+        "wins": 10,
+        "draws": 2,
+        "losses": 0,
+        "points": 32,
+        "sets": "51:21",
+        "diff": "+30",
+        "legs": "111:58"
+      },
+      {
+        "rank": 2,
+        "team": "Los Dartos",
+        "games": 12,
+        "wins": 9,
+        "draws": 3,
+        "losses": 0,
+        "points": 30,
+        "sets": "50:22",
+        "diff": "+28",
+        "legs": "108:57"
+      },
+      {
+        "rank": 3,
+        "team": "Casa Lions",
+        "games": 11,
+        "wins": 7,
+        "draws": 2,
+        "losses": 2,
+        "points": 23,
+        "sets": "42:24",
+        "diff": "+18",
+        "legs": "93:62"
+      },
+      {
+        "rank": 4,
+        "team": "Burning Darts",
+        "games": 11,
+        "wins": 5,
+        "draws": 4,
+        "losses": 2,
+        "points": 19,
+        "sets": "34:32",
+        "diff": "+2",
+        "legs": "84:80"
+      },
+      {
+        "rank": 5,
+        "team": "Rising Fights",
+        "games": 11,
+        "wins": 4,
+        "draws": 6,
+        "losses": 1,
+        "points": 18,
+        "sets": "38:28",
+        "diff": "+10",
+        "legs": "87:71"
+      },
+      {
+        "rank": 6,
+        "team": "Vikings",
+        "games": 12,
+        "wins": 5,
+        "draws": 3,
+        "losses": 4,
+        "points": 18,
+        "sets": "40:32",
+        "diff": "+8",
+        "legs": "90:79"
+      },
+      {
+        "rank": 7,
+        "team": "Die Unvergesslichen",
+        "games": 12,
+        "wins": 6,
+        "draws": 0,
+        "losses": 6,
+        "points": 18,
+        "sets": "39:33",
+        "diff": "+6",
+        "legs": "88:84"
+      },
+      {
+        "rank": 8,
+        "team": "Havanna's",
+        "games": 11,
+        "wins": 5,
+        "draws": 2,
+        "losses": 4,
+        "points": 17,
+        "sets": "33:33",
+        "diff": "0",
+        "legs": "78:80"
+      },
+      {
+        "rank": 9,
+        "team": "Projekt Chaos",
+        "games": 12,
+        "wins": 5,
+        "draws": 1,
+        "losses": 6,
+        "points": 16,
+        "sets": "32:40",
+        "diff": "-8",
+        "legs": "77:92"
+      },
+      {
+        "rank": 10,
+        "team": "Uetersener Hafensänger",
+        "games": 10,
+        "wins": 4,
+        "draws": 0,
+        "losses": 6,
+        "points": 12,
+        "sets": "25:35",
+        "diff": "-10",
+        "legs": "60:80"
+      },
+      {
+        "rank": 11,
+        "team": "Die Dart Deppen",
+        "games": 11,
+        "wins": 3,
+        "draws": 2,
+        "losses": 6,
+        "points": 11,
+        "sets": "30:36",
+        "diff": "-6",
+        "legs": "77:86"
+      },
+      {
+        "rank": 12,
+        "team": "Uetersener Jungs",
+        "games": 12,
+        "wins": 3,
+        "draws": 2,
+        "losses": 7,
+        "points": 11,
+        "sets": "30:42",
+        "diff": "-12",
+        "legs": "83:89"
+      },
+      {
+        "rank": 13,
+        "team": "Die Giftzwerge",
+        "games": 12,
+        "wins": 2,
+        "draws": 2,
+        "losses": 8,
+        "points": 8,
+        "sets": "27:45",
+        "diff": "-18",
+        "legs": "73:100"
+      },
+      {
+        "rank": 14,
+        "team": "Dart Fighter",
+        "games": 11,
+        "wins": 2,
+        "draws": 0,
+        "losses": 9,
+        "points": 6,
+        "sets": "24:42",
+        "diff": "-18",
+        "legs": "63:98"
+      },
+      {
+        "rank": 15,
+        "team": "Nicole's Dragons",
+        "games": 12,
+        "wins": 1,
+        "draws": 1,
+        "losses": 10,
+        "points": 4,
+        "sets": "21:51",
+        "diff": "-30",
+        "legs": "53:109"
+      }
+    ],
+    "matches": []
+  },
+  "edel": {
+    "table": [
+      {
+        "rank": 1,
+        "team": "Hinkelsteiner",
+        "games": 12,
+        "points": 366,
+        "raw": [
+          "12",
+          "10",
+          "1",
+          "1",
+          "31",
+          "157:83 74",
+          "366:229 137"
+        ]
+      },
+      {
+        "rank": 2,
+        "team": "Los Dartos",
+        "games": 12,
+        "points": 370,
+        "raw": [
+          "12",
+          "10",
+          "0",
+          "2",
+          "30",
+          "171:69 102",
+          "370:191 179"
+        ]
+      },
+      {
+        "rank": 3,
+        "team": "DC Pacman",
+        "games": 12,
+        "points": 352,
+        "raw": [
+          "12",
+          "9",
+          "1",
+          "2",
+          "28",
+          "155:85 70",
+          "352:212 140"
+        ]
+      },
+      {
+        "rank": 4,
+        "team": "Die Über-Spitzen",
+        "games": 12,
+        "points": 288,
+        "raw": [
+          "12",
+          "5",
+          "0",
+          "7",
+          "15",
+          "121:119 2",
+          "288:289 -1"
+        ]
+      },
+      {
+        "rank": 5,
+        "team": "HalloHallo",
+        "games": 12,
+        "points": 261,
+        "raw": [
+          "12",
+          "4",
+          "1",
+          "7",
+          "13",
+          "100:140 -40",
+          "261:318 -57"
+        ]
+      },
+      {
+        "rank": 6,
+        "team": "Hallo Hallo Pirates",
+        "games": 12,
+        "points": 175,
+        "raw": [
+          "12",
+          "1",
+          "2",
+          "9",
+          "5",
+          "69:171 -102",
+          "175:374 -199"
+        ]
+      },
+      {
+        "rank": 7,
+        "team": "Die Giftzwerge",
+        "games": 12,
+        "points": 181,
+        "raw": [
+          "12",
+          "0",
+          "1",
+          "11",
+          "1",
+          "67:173 -106",
+          "181:380 -199"
+        ]
+      }
+    ],
+    "matches": []
+  }
+}
