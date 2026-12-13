@@ -2,13 +2,9 @@ import fs from 'node:fs';
 import { chromium } from 'playwright';
 
 const HHEDL_TABLE_URL = 'https://www.hhedl.de/tabellen.php?liga=4';
-const HHEDL_SCHEDULE_URL = 'https://www.hhedl.de/spielplan_drucken.php?liga=4';
+const HHEDL_MATCHDAY_BASE = 'https://www.hhedl.de/spieltage.php?liga=4&spieltag=';
 const EDEL_TABLE_URL = 'https://portal.3k-darts.com/frontend/events/11/event/8561/table';
 const TEAM_NAME = 'Los Dartos';
-
-function clean(text) {
-  return (text || '').replace(/\s+/g, ' ').trim();
-}
 
 function loadExistingData() {
   try {
@@ -28,12 +24,11 @@ function loadExistingData() {
 async function scrapeHHEDLTable(page) {
   console.log('Lade HHEDL Tabelle:', HHEDL_TABLE_URL);
   await page.goto(HHEDL_TABLE_URL, { waitUntil: 'domcontentloaded', timeout: 45000 });
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(1200);
 
   const rows = await page.evaluate(() => {
     const result = [];
     const tables = Array.from(document.querySelectorAll('table'));
-
     for (const table of tables) {
       const trs = Array.from(table.querySelectorAll('tr'));
       for (const tr of trs) {
@@ -68,102 +63,137 @@ async function scrapeHHEDLTable(page) {
 }
 
 async function scrapeHHEDLSchedule(page) {
-  console.log('Lade HHEDL Spielplan:', HHEDL_SCHEDULE_URL);
-  await page.goto(HHEDL_SCHEDULE_URL, { waitUntil: 'domcontentloaded', timeout: 45000 });
-  await page.waitForTimeout(1500);
+  console.log('Lade HHEDL Spieltage 1 bis 30...');
+  const matches = [];
+  const seenIds = new Set();
 
-  const matches = await page.evaluate((teamName) => {
-    const found = [];
-    const teamLower = teamName.toLowerCase();
-    const rows = Array.from(document.querySelectorAll('tr'));
-    let currentYear = new Date().getFullYear();
+  for (let day = 1; day <= 30; day++) {
+    try {
+      const url = `${HHEDL_MATCHDAY_BASE}${day}`;
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
 
-    for (const tr of rows) {
-      const text = (tr.innerText || '').replace(/\s+/g, ' ').trim();
+      const foundOnDay = await page.evaluate((teamName, matchday) => {
+        const results = [];
+        const teamLower = teamName.toLowerCase();
+        const bodyText = document.body.innerText || '';
+        if (!bodyText.toLowerCase().includes(teamLower)) return results;
 
-      // Jahr aus Spielwochen-Ueberschrift erkennen (z. B. "05.10. - 09.10.2026")
-      const yearMatch = text.match(/\b(202\d)\b/);
-      if (yearMatch) {
-        currentYear = parseInt(yearMatch[1], 10);
-      }
+        // Alle Match-Container / Karten / Zeilen auf spieltage.php durchsuchen
+        const candidates = Array.from(document.querySelectorAll('tr, .card, .match, .game, .row, div'));
+        const matchedBlocks = [];
 
-      if (!text.toLowerCase().includes(teamLower)) continue;
+        for (const el of candidates) {
+          const txt = (el.innerText || '').trim();
+          if (!txt || txt.length > 420 || txt.length < 18) continue;
+          if (!txt.toLowerCase().includes(teamLower)) continue;
+          if (!/\d{2}\.\d{2}\.\d{4}/.test(txt)) continue;
 
-      const cells = Array.from(tr.querySelectorAll('td')).map(td =>
-        (td.innerText || '').replace(/\s+/g, ' ').trim()
-      );
-
-      // Datum suchen (z. B. "Mo. 05.10." oder "15.02.27")
-      const dateMatch = text.match(/(\d{2})\.(\d{2})\.(\d{2,4})?/);
-      let isoDate = '';
-      let dateLabel = '';
-
-      if (dateMatch) {
-        const day = dateMatch[1];
-        const month = dateMatch[2];
-        let year = currentYear;
-        if (dateMatch[3]) {
-          year = dateMatch[3].length === 2 ? 2000 + parseInt(dateMatch[3], 10) : parseInt(dateMatch[3], 10);
+          // Nur das innerste passende Element nehmen
+          const hasSmallerChild = Array.from(el.children).some(ch => {
+            const ct = (ch.innerText || '').trim();
+            return ct.toLowerCase().includes(teamLower) && /\d{2}\.\d{2}\.\d{4}/.test(ct);
+          });
+          if (!hasSmallerChild) matchedBlocks.push(txt);
         }
-        isoDate = `${year}-${month}-${day}`;
-        dateLabel = `${day}.${month}.${year}`;
-      }
 
-      // Heim- und Gastteam extrahieren
-      let home = '';
-      let away = '';
-      let score = '';
+        const uniqueBlocks = Array.from(new Set(matchedBlocks));
 
-      if (cells.length >= 4) {
-        // Typisches Tabellenformat: [Datum, Heim, Ergebnis/Bindestrich, Gast]
-        const teamIdx = cells.findIndex(c => c.toLowerCase().includes(teamLower));
-        if (teamIdx >= 0) {
-          const filtered = cells.filter(c => c && !/^(Mo|Di|Mi|Do|Fr|Sa|So)\.?/i.test(c) && !/^\d{2}\.\d{2}\./.test(c));
-          if (filtered.length >= 3) {
-            home = filtered[0];
-            score = filtered[1];
-            away = filtered[2];
-          } else if (filtered.length === 2) {
-            home = filtered[0];
-            away = filtered[1];
+        for (const block of uniqueBlocks) {
+          const dateMatch = block.match(/(\d{2})\.(\d{2})\.(\d{4})/);
+          if (!dateMatch) continue;
+          const isoDate = `${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}`;
+          const dateLabel = `${dateMatch[1]}.${dateMatch[2]}.${dateMatch[3]}`;
+
+          // Zeilen bereinigen (Datum, Hinspiel-Hinweis, Adresszeilen aussortieren)
+          const lines = block
+            .split('\n')
+            .map(l => l.replace(/\s+/g, ' ').trim())
+            .filter(Boolean);
+
+          // Echtes Ergebnis suchen (nicht "Hinspiel X:Y")
+          let score = '';
+          for (const line of lines) {
+            if (/hinspiel/i.test(line)) continue;
+            const sc = line.match(/^(\d+\s*[:\-]\s*\d+)$/);
+            if (sc) {
+              score = sc[1].replace(/\s+/g, '');
+              break;
+            }
+          }
+
+          // Teamnamen-Zeilen finden (die Zeile mit Los Dartos + die direkt davor oder danach)
+          const teamIdx = lines.findIndex(l => l.toLowerCase().includes(teamLower));
+          if (teamIdx === -1) continue;
+
+          const isMetaLine = (l) =>
+            /^(Mo|Di|Mi|Do|Fr|Sa|So)/i.test(l) ||
+            /\d{2}\.\d{2}\.\d{4}/.test(l) ||
+            /hinspiel/i.test(l) ||
+            /^\d+\s*[:\-]\s*\d+$/.test(l) ||
+            /^spielbericht/i.test(l) ||
+            /^vs\.?$/i.test(l) ||
+            l === '-';
+
+          let home = '';
+          let away = '';
+
+          // Prüfen ob beide Teams in derselben Zeile stehen (z.B. "Los Dartos - Casa Lions")
+          const sameLineSplit = lines[teamIdx].split(/\s+(?:-|–|vs\.?|\d+\s*[:\-]\s*\d+)\s+/i);
+          if (sameLineSplit.length >= 2) {
+            home = sameLineSplit[0].trim();
+            away = sameLineSplit[1].trim();
+          } else {
+            // Nachbarn suchen
+            let prevTeam = '';
+            for (let i = teamIdx - 1; i >= 0; i--) {
+              if (!isMetaLine(lines[i])) { prevTeam = lines[i]; break; }
+            }
+            let nextTeam = '';
+            for (let i = teamIdx + 1; i < lines.length; i++) {
+              if (!isMetaLine(lines[i])) { nextTeam = lines[i]; break; }
+            }
+
+            // Wenn vor Los Dartos nur Datum/Meta steht, ist Los Dartos das Heimteam
+            if (!prevTeam && nextTeam) {
+              home = lines[teamIdx];
+              away = nextTeam;
+            } else if (prevTeam) {
+              home = prevTeam;
+              away = lines[teamIdx];
+            }
+          }
+
+          if (home && away) {
+            const isHome = home.toLowerCase().includes(teamLower);
+            const opponent = isHome ? away : home;
+            results.push({
+              id: `hhedl-st${matchday}-${isoDate}`,
+              league: 'hhedl',
+              matchday,
+              date: isoDate,
+              dateLabel,
+              time: '19:30',
+              home,
+              away,
+              opponent,
+              isHome,
+              score
+            });
           }
         }
-      }
+        return results;
+      }, TEAM_NAME, day);
 
-      if (!home || !away) {
-        // Fallback ueber Textzeile splitten
-        const cleaned = text.replace(/^(Mo|Di|Mi|Do|Fr|Sa|So)\.?\s*\d{2}\.\d{2}\.(\d{2,4})?\s*/i, '');
-        const parts = cleaned.split(/\s+(?:\d+\s*[-:]\s*\d+|[-–:])\s+/);
-        if (parts.length >= 2) {
-          home = parts[0].trim();
-          away = parts[1].trim();
+      for (const m of foundOnDay) {
+        if (!seenIds.has(m.id)) {
+          seenIds.add(m.id);
+          matches.push(m);
         }
-        const scoreMatch = cleaned.match(/\b(\d+\s*[-:]\s*\d+)\b/);
-        if (scoreMatch) score = scoreMatch[1];
       }
-
-      if (home && away) {
-        const isHome = home.toLowerCase().includes(teamLower);
-        const opponent = isHome ? away : home;
-        const cleanScore = /\d/.test(score) ? score.replace(/\s+/g, '') : '';
-
-        found.push({
-          id: `hhedl-${isoDate || found.length}-${opponent.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
-          league: 'hhedl',
-          date: isoDate,
-          dateLabel,
-          time: '19:30',
-          home,
-          away,
-          opponent,
-          isHome,
-          score: cleanScore
-        });
-      }
+    } catch (err) {
+      console.warn(`Spieltag ${day} uebersprungen:`, err.message);
     }
-
-    return found;
-  }, TEAM_NAME);
+  }
 
   console.log(`HHEDL Spielplan: ${matches.length} Spiele fuer ${TEAM_NAME} gefunden.`);
   return matches;
@@ -174,11 +204,10 @@ async function scrapeEDEL(page) {
   await page.goto(EDEL_TABLE_URL, { waitUntil: 'networkidle', timeout: 60000 });
   await page.waitForTimeout(3000);
 
-  // Tabelle aus 3K-Darts auslesen
+  // 1. EDEL Tabelle auslesen
   const table = await page.evaluate(() => {
     const result = [];
-    const rows = Array.from(document.querySelectorAll('table tbody tr, .table tbody tr, tr'));
-
+    const rows = Array.from(document.querySelectorAll('table tbody tr, tr'));
     for (const tr of rows) {
       const cells = Array.from(tr.querySelectorAll('td')).map(td =>
         (td.innerText || '').replace(/\s+/g, ' ').trim()
@@ -186,13 +215,11 @@ async function scrapeEDEL(page) {
       if (cells.length >= 4) {
         const rankMatch = cells[0].match(/^(\d+)\.?$/);
         if (rankMatch) {
-          // Teamname ist meist in Spalte 1 oder 2 (falls ein Logo-Icon in Spalte 1 ist)
           const teamCell = cells[1] && cells[1].length > 1 ? cells[1] : cells[2] || '';
           const numericCells = cells
             .slice(cells.indexOf(teamCell) + 1)
             .map(c => c.trim())
             .filter(Boolean);
-
           result.push({
             rank: parseInt(rankMatch[1], 10),
             team: teamCell,
@@ -208,50 +235,72 @@ async function scrapeEDEL(page) {
 
   console.log(`EDEL Tabelle: ${table.length} Eintraege gefunden.`);
 
-  // Versuch, den Spielplan-Reiter auf 3K-Darts zu oeffnen (falls vorhanden)
+  // 2. Auf 3K-Darts gezielt den Team-Link ("Los Dartos") oder den Tab "Spielplan / Match plan" klicken
   let matches = [];
   try {
-    const scheduleUrl = EDEL_TABLE_URL.replace(/\/table\/?$/, '/matches');
-    const resp = await page.goto(scheduleUrl, { waitUntil: 'networkidle', timeout: 45000 });
-    if (resp && resp.ok()) {
-      await page.waitForTimeout(2500);
-      matches = await page.evaluate((teamName) => {
-        const found = [];
-        const teamLower = teamName.toLowerCase();
-        const rows = Array.from(document.querySelectorAll('tr, .match-row, [class*="match"]'));
+    const teamLink = page.locator('a, td, button').filter({ hasText: /Los Dartos/i }).first();
+    const planTab = page.locator('a, button, [role="tab"]').filter({ hasText: /Spielplan|Match plan|Matches/i }).first();
 
-        for (const row of rows) {
-          const text = (row.innerText || '').replace(/\s+/g, ' ').trim();
-          if (!text.toLowerCase().includes(teamLower)) continue;
-          if (text.length > 220) continue;
-
-          const dateMatch = text.match(/(\d{2})\.(\d{2})\.(\d{2,4})/);
-          let isoDate = '';
-          let dateLabel = '';
-          if (dateMatch) {
-            const year = dateMatch[3].length === 2 ? 2000 + parseInt(dateMatch[3], 10) : parseInt(dateMatch[3], 10);
-            isoDate = `${year}-${dateMatch[2]}-${dateMatch[1]}`;
-            dateLabel = `${dateMatch[1]}.${dateMatch[2]}.${year}`;
-          }
-
-          const timeMatch = text.match(/\b(\d{2}:\d{2})\b/);
-          const scoreMatch = text.match(/\b(\d+\s*:\s*\d+)\b/);
-
-          found.push({
-            id: `edel-${isoDate || found.length}-${found.length}`,
-            league: 'edel',
-            date: isoDate,
-            dateLabel,
-            time: timeMatch ? timeMatch[1] : '19:30',
-            rawText: text,
-            score: scoreMatch ? scoreMatch[1].replace(/\s+/g, '') : ''
-          });
-        }
-        return found;
-      }, TEAM_NAME);
+    if (await teamLink.count() > 0) {
+      await teamLink.click();
+      await page.waitForTimeout(3500);
+    } else if (await planTab.count() > 0) {
+      await planTab.click();
+      await page.waitForTimeout(3500);
     }
+
+    matches = await page.evaluate((teamName) => {
+      const found = [];
+      const seen = new Set();
+      const teamLower = teamName.toLowerCase();
+      const rows = Array.from(document.querySelectorAll('tr, [class*="match"], [class*="game"], li'));
+
+      for (const row of rows) {
+        const text = (row.innerText || '').replace(/\s+/g, ' ').trim();
+        if (!text || text.length > 240 || text.length < 15) continue;
+        if (!text.toLowerCase().includes(teamLower)) continue;
+
+        const dateMatch = text.match(/(\d{2})\.(\d{2})\.(\d{2,4})/);
+        if (!dateMatch) continue;
+
+        const year = dateMatch[3].length === 2 ? 2000 + parseInt(dateMatch[3], 10) : parseInt(dateMatch[3], 10);
+        const isoDate = `${year}-${dateMatch[2]}-${dateMatch[1]}`;
+        const timeMatch = text.match(/\b(\d{2}:\d{2})\b/);
+        const scoreMatch = text.match(/\b(\d+\s*\(\d+\).*?\d+\s*\(\d+\)|\d+\s*:\s*\d+)\b/);
+
+        const key = `${isoDate}-${text.slice(0, 40)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        // Gegner grob aus Text extrahieren
+        const cleanRest = text
+          .replace(/\d{2}\.\d{2}\.\d{2,4}/g, '')
+          .replace(/\d{2}:\d{2}/g, '')
+          .replace(/\d+\s*\(\d+\)/g, '')
+          .replace(/Spieltag\s*\d+/gi, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        const parts = cleanRest.split(new RegExp(teamName, 'i')).map(s => s.replace(/^[\s\-:]+|[\s\-:]+$/g, '')).filter(Boolean);
+        const isHome = cleanRest.toLowerCase().indexOf(teamLower) < Math.max(4, cleanRest.length / 3);
+        const opponent = parts[0] || 'EDEL-Gegner';
+
+        found.push({
+          id: `edel-${isoDate}-${found.length}`,
+          league: 'edel',
+          date: isoDate,
+          dateLabel: `${dateMatch[1]}.${dateMatch[2]}.${year}`,
+          time: timeMatch ? timeMatch[1] : '19:30',
+          opponent,
+          isHome,
+          score: scoreMatch ? scoreMatch[1].trim() : '',
+          rawText: text
+        });
+      }
+      return found;
+    }, TEAM_NAME);
   } catch (err) {
-    console.warn('EDEL Spielplan konnte nicht automatisch geladen werden:', err.message);
+    console.warn('EDEL Spielplan Fehler:', err.message);
   }
 
   console.log(`EDEL Spielplan: ${matches.length} Eintraege gefunden.`);
@@ -301,7 +350,7 @@ async function main() {
       updatedAt: new Date().toISOString(),
       source: {
         hhedlTable: HHEDL_TABLE_URL,
-        hhedlSchedule: HHEDL_SCHEDULE_URL,
+        hhedlSchedule: HHEDL_MATCHDAY_BASE + '1..30',
         edelTable: EDEL_TABLE_URL
       },
       hhedl: {
