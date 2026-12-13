@@ -1,0 +1,12 @@
+{
+  "name": "los-dartos-sync",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Taeglicher Auto-Sync fuer Los Dartos (HHEDL Staffel 3A & EDEL 3K-Darts)",
+  "scripts": {
+    "sync": "node sync.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.49.0"
+  }
+}
