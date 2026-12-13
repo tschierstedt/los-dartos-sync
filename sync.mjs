@@ -6,6 +6,10 @@ const HHEDL_MATCHDAY_BASE = 'https://www.hhedl.de/spieltage.php?liga=4&spieltag=
 const EDEL_TABLE_URL = 'https://portal.3k-darts.com/frontend/events/11/event/8561/table';
 const TEAM_NAME = 'Los Dartos';
 
+/**
+ * Lädt eine eventuell bereits vorhandene data.json als Fallback,
+ * damit bei einem kurzzeitigen Ausfall keine alten Daten verloren gehen.
+ */
 function loadExistingData() {
   try {
     if (fs.existsSync('data.json')) {
@@ -21,14 +25,18 @@ function loadExistingData() {
   };
 }
 
+/**
+ * Liest die aktuelle Tabelle der HHEDL Staffel 3A aus.
+ */
 async function scrapeHHEDLTable(page) {
   console.log('Lade HHEDL Tabelle:', HHEDL_TABLE_URL);
-  await page.goto(HHEDL_TABLE_URL, { waitUntil: 'domcontentloaded', timeout: 45000 });
-  await page.waitForTimeout(1200);
+  await page.goto(HHEDL_TABLE_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.waitForTimeout(1000);
 
   const rows = await page.evaluate(() => {
     const result = [];
     const tables = Array.from(document.querySelectorAll('table'));
+
     for (const table of tables) {
       const trs = Array.from(table.querySelectorAll('tr'));
       for (const tr of trs) {
@@ -62,6 +70,10 @@ async function scrapeHHEDLTable(page) {
   return rows;
 }
 
+/**
+ * Liest alle Spieltage 1 bis 30 der HHEDL Staffel 3A aus und filtert
+ * die Spiele von Los Dartos heraus.
+ */
 async function scrapeHHEDLSchedule(page) {
   console.log('Lade HHEDL Spieltage 1 bis 30...');
   const matches = [];
@@ -70,15 +82,15 @@ async function scrapeHHEDLSchedule(page) {
   for (let day = 1; day <= 30; day++) {
     try {
       const url = `${HHEDL_MATCHDAY_BASE}${day}`;
-      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
 
-      const foundOnDay = await page.evaluate((teamName, matchday) => {
+      // WICHTIG: Playwright erlaubt nur EIN Argument -> als Objekt übergeben
+      const foundOnDay = await page.evaluate(({ teamName, matchday }) => {
         const results = [];
         const teamLower = teamName.toLowerCase();
-        const bodyText = document.body.innerText || '';
+        const bodyText = document.body ? (document.body.innerText || '') : '';
         if (!bodyText.toLowerCase().includes(teamLower)) return results;
 
-        // Alle Match-Container / Karten / Zeilen auf spieltage.php durchsuchen
         const candidates = Array.from(document.querySelectorAll('tr, .card, .match, .game, .row, div'));
         const matchedBlocks = [];
 
@@ -88,7 +100,7 @@ async function scrapeHHEDLSchedule(page) {
           if (!txt.toLowerCase().includes(teamLower)) continue;
           if (!/\d{2}\.\d{2}\.\d{4}/.test(txt)) continue;
 
-          // Nur das innerste passende Element nehmen
+          // Nur das innerste passende Element nehmen, um doppelte Treffer zu vermeiden
           const hasSmallerChild = Array.from(el.children).some(ch => {
             const ct = (ch.innerText || '').trim();
             return ct.toLowerCase().includes(teamLower) && /\d{2}\.\d{2}\.\d{4}/.test(ct);
@@ -104,7 +116,6 @@ async function scrapeHHEDLSchedule(page) {
           const isoDate = `${dateMatch[3]}-${dateMatch[2]}-${dateMatch[1]}`;
           const dateLabel = `${dateMatch[1]}.${dateMatch[2]}.${dateMatch[3]}`;
 
-          // Zeilen bereinigen (Datum, Hinspiel-Hinweis, Adresszeilen aussortieren)
           const lines = block
             .split('\n')
             .map(l => l.replace(/\s+/g, ' ').trim())
@@ -121,7 +132,6 @@ async function scrapeHHEDLSchedule(page) {
             }
           }
 
-          // Teamnamen-Zeilen finden (die Zeile mit Los Dartos + die direkt davor oder danach)
           const teamIdx = lines.findIndex(l => l.toLowerCase().includes(teamLower));
           if (teamIdx === -1) continue;
 
@@ -137,23 +147,26 @@ async function scrapeHHEDLSchedule(page) {
           let home = '';
           let away = '';
 
-          // Prüfen ob beide Teams in derselben Zeile stehen (z.B. "Los Dartos - Casa Lions")
           const sameLineSplit = lines[teamIdx].split(/\s+(?:-|–|vs\.?|\d+\s*[:\-]\s*\d+)\s+/i);
           if (sameLineSplit.length >= 2) {
             home = sameLineSplit[0].trim();
             away = sameLineSplit[1].trim();
           } else {
-            // Nachbarn suchen
             let prevTeam = '';
             for (let i = teamIdx - 1; i >= 0; i--) {
-              if (!isMetaLine(lines[i])) { prevTeam = lines[i]; break; }
+              if (!isMetaLine(lines[i])) {
+                prevTeam = lines[i];
+                break;
+              }
             }
             let nextTeam = '';
             for (let i = teamIdx + 1; i < lines.length; i++) {
-              if (!isMetaLine(lines[i])) { nextTeam = lines[i]; break; }
+              if (!isMetaLine(lines[i])) {
+                nextTeam = lines[i];
+                break;
+              }
             }
 
-            // Wenn vor Los Dartos nur Datum/Meta steht, ist Los Dartos das Heimteam
             if (!prevTeam && nextTeam) {
               home = lines[teamIdx];
               away = nextTeam;
@@ -182,7 +195,7 @@ async function scrapeHHEDLSchedule(page) {
           }
         }
         return results;
-      }, TEAM_NAME, day);
+      }, { teamName: TEAM_NAME, matchday: day });
 
       for (const m of foundOnDay) {
         if (!seenIds.has(m.id)) {
@@ -191,20 +204,23 @@ async function scrapeHHEDLSchedule(page) {
         }
       }
     } catch (err) {
-      console.warn(`Spieltag ${day} uebersprungen:`, err.message);
+      console.warn(`Spieltag ${day} übersprungen:`, err.message);
     }
   }
 
-  console.log(`HHEDL Spielplan: ${matches.length} Spiele fuer ${TEAM_NAME} gefunden.`);
+  console.log(`HHEDL Spielplan: ${matches.length} Spiele für ${TEAM_NAME} gefunden.`);
   return matches;
 }
 
+/**
+ * Liest Tabelle und Spielplan der EDEL auf 3K-Darts aus.
+ */
 async function scrapeEDEL(page) {
   console.log('Lade EDEL (3K-Darts):', EDEL_TABLE_URL);
-  await page.goto(EDEL_TABLE_URL, { waitUntil: 'networkidle', timeout: 60000 });
+  await page.goto(EDEL_TABLE_URL, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForSelector('table', { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(3000);
 
-  // 1. EDEL Tabelle auslesen
   const table = await page.evaluate(() => {
     const result = [];
     const rows = Array.from(document.querySelectorAll('table tbody tr, tr'));
@@ -233,20 +249,19 @@ async function scrapeEDEL(page) {
     return result;
   });
 
-  console.log(`EDEL Tabelle: ${table.length} Eintraege gefunden.`);
+  console.log(`EDEL Tabelle: ${table.length} Einträge gefunden.`);
 
-  // 2. Auf 3K-Darts gezielt den Team-Link ("Los Dartos") oder den Tab "Spielplan / Match plan" klicken
   let matches = [];
   try {
     const teamLink = page.locator('a, td, button').filter({ hasText: /Los Dartos/i }).first();
     const planTab = page.locator('a, button, [role="tab"]').filter({ hasText: /Spielplan|Match plan|Matches/i }).first();
 
-    if (await teamLink.count() > 0) {
-      await teamLink.click();
-      await page.waitForTimeout(3500);
-    } else if (await planTab.count() > 0) {
-      await planTab.click();
-      await page.waitForTimeout(3500);
+    if ((await teamLink.count()) > 0) {
+      await teamLink.click({ timeout: 10000 }).catch(() => {});
+      await page.waitForTimeout(3000);
+    } else if ((await planTab.count()) > 0) {
+      await planTab.click({ timeout: 10000 }).catch(() => {});
+      await page.waitForTimeout(3000);
     }
 
     matches = await page.evaluate((teamName) => {
@@ -272,7 +287,6 @@ async function scrapeEDEL(page) {
         if (seen.has(key)) continue;
         seen.add(key);
 
-        // Gegner grob aus Text extrahieren
         const cleanRest = text
           .replace(/\d{2}\.\d{2}\.\d{2,4}/g, '')
           .replace(/\d{2}:\d{2}/g, '')
@@ -281,7 +295,11 @@ async function scrapeEDEL(page) {
           .replace(/\s+/g, ' ')
           .trim();
 
-        const parts = cleanRest.split(new RegExp(teamName, 'i')).map(s => s.replace(/^[\s\-:]+|[\s\-:]+$/g, '')).filter(Boolean);
+        const parts = cleanRest
+          .split(new RegExp(teamName, 'i'))
+          .map(s => s.replace(/^[\s\-:]+|[\s\-:]+$/g, ''))
+          .filter(Boolean);
+
         const isHome = cleanRest.toLowerCase().indexOf(teamLower) < Math.max(4, cleanRest.length / 3);
         const opponent = parts[0] || 'EDEL-Gegner';
 
@@ -303,7 +321,7 @@ async function scrapeEDEL(page) {
     console.warn('EDEL Spielplan Fehler:', err.message);
   }
 
-  console.log(`EDEL Spielplan: ${matches.length} Eintraege gefunden.`);
+  console.log(`EDEL Spielplan: ${matches.length} Einträge gefunden.`);
   return { table, matches };
 }
 
