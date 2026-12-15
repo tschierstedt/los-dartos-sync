@@ -1,0 +1,3119 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Los Dartos – Vereins-App</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <style>
+    :root {
+      --bg: #0b1120;
+      --bg-soft: #111827;
+      --card: #162033;
+      --card-2: #1e293b;
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #f59e0b;
+      --accent-soft: rgba(245, 158, 11, 0.16);
+      --green: #10b981;
+      --green-soft: rgba(16, 185, 129, 0.16);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.16);
+      --blue: #38bdf8;
+      --blue-soft: rgba(56, 189, 248, 0.16);
+      --radius: 16px;
+      --shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 86px;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Header */
+    .app-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(11, 17, 32, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand-logo {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #f59e0b, #b45309);
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      flex-shrink: 0;
+      box-shadow: 0 4px 12px rgba(245, 158, 11, 0.3);
+    }
+
+    .brand-title {
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: 0.4px;
+      line-height: 1.15;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--green);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sync-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .sync-dot.offline {
+      background: var(--accent);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      position: relative;
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 17px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.95);
+    }
+
+    .spin {
+      animation: spin 0.9s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .notif-badge {
+      position: absolute;
+      top: -4px;
+      right: -4px;
+      background: var(--red);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 800;
+      min-width: 17px;
+      height: 17px;
+      padding: 0 4px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+    }
+
+    .user-pill {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      max-width: 128px;
+    }
+
+    .user-pill span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Top Toast (never blocks bottom nav) */
+    .toast {
+      position: fixed;
+      top: 68px;
+      left: 50%;
+      transform: translate(-50%, -140%);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 90;
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      border-radius: 12px;
+      padding: 10px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+      transition: transform 0.28s ease, opacity 0.28s ease;
+      max-width: calc(100vw - 32px);
+      text-align: center;
+    }
+
+    .toast.show {
+      transform: translate(-50%, 0);
+      opacity: 1;
+    }
+
+    /* Layout & Cards */
+    .container {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 14px;
+    }
+
+    .section {
+      display: none;
+    }
+
+    .section.active {
+      display: block;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 15px;
+      margin-bottom: 14px;
+      box-shadow: var(--shadow);
+      transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+
+    .card.dragging,
+    .tile-item.dragging {
+      opacity: 0.72;
+      transform: scale(1.02);
+      border-color: var(--accent);
+      box-shadow: 0 16px 32px rgba(245, 158, 11, 0.25);
+      z-index: 20;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .card-title {
+      font-size: 16px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+    }
+
+    .drag-hint {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* Hero Banner */
+    .hero-banner {
+      background: linear-gradient(135deg, #172554 0%, #1e293b 60%, #0f172a 100%);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+
+    .hero-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .hero-greeting {
+      font-size: 20px;
+      font-weight: 800;
+      margin: 0;
+    }
+
+    .rank-badges {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .rank-badge {
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      border-radius: 10px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .rank-badge small {
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    /* Reminder Alert */
+    .reminder-box {
+      background: var(--accent-soft);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      border-radius: 12px;
+      padding: 11px 12px;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .reminder-box strong {
+      color: #fbbf24;
+      font-size: 13px;
+      display: block;
+    }
+
+    .reminder-box span {
+      font-size: 12px;
+      color: var(--text);
+    }
+
+    /* Buttons & Inputs */
+    .btn {
+      border: none;
+      border-radius: 11px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: var(--accent);
+      color: #0b1120;
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn-secondary {
+      background: var(--card-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-green {
+      background: var(--green);
+      color: #052e16;
+    }
+
+    .btn-red {
+      background: var(--red);
+      color: #fff;
+    }
+
+    .btn-sm {
+      padding: 6px 10px;
+      font-size: 12px;
+      border-radius: 9px;
+    }
+
+    .input,
+    .select,
+    .textarea {
+      width: 100%;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 11px;
+      padding: 10px 12px;
+      font-size: 14px;
+      font-family: inherit;
+    }
+
+    .textarea {
+      min-height: 76px;
+      resize: vertical;
+    }
+
+    .form-group {
+      margin-bottom: 11px;
+    }
+
+    .form-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    @media (max-width: 440px) {
+      .grid-2 {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* Segmented Tabs */
+    .segmented {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      background: #0f172a;
+      padding: 5px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+
+    .segmented.cols-3 {
+      grid-template-columns: repeat(3, 1fr);
+    }
+
+    .seg-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 12px;
+      padding: 8px 6px;
+      border-radius: 9px;
+      cursor: pointer;
+    }
+
+    .seg-btn.active {
+      background: var(--card-2);
+      color: var(--accent);
+    }
+
+    /* Matches & Voting */
+    .match-card {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+
+    .match-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 6px;
+      flex-wrap: wrap;
+    }
+
+    .league-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 10px;
+      background: var(--blue-soft);
+      color: var(--blue);
+    }
+
+    .league-pill.edel {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .match-teams {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .match-loc {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    .vote-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .vote-btn {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      border-radius: 9px;
+      padding: 7px 4px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .vote-btn.active-yes {
+      background: var(--green-soft);
+      border-color: var(--green);
+      color: #6ee7b7;
+    }
+
+    .vote-btn.active-maybe {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: #fcd34d;
+    }
+
+    .vote-btn.active-no {
+      background: var(--red-soft);
+      border-color: var(--red);
+      color: #fca5a5;
+    }
+
+    .voter-list {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    /* Pinnwand & About Us */
+    .pin-item {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 12px;
+      margin-bottom: 9px;
+    }
+
+    .pin-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--accent);
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .pin-head small {
+      color: var(--muted);
+      font-weight: 400;
+    }
+
+    .pin-text {
+      font-size: 13.5px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+    }
+
+    .about-gallery {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .about-photo {
+      position: relative;
+      border-radius: 11px;
+      overflow: hidden;
+      aspect-ratio: 1 / 1;
+      border: 1px solid var(--border);
+    }
+
+    .about-photo img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .photo-del {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      background: rgba(15, 23, 42, 0.85);
+      color: #fff;
+      border: none;
+      border-radius: 50%;
+      width: 24px;
+      height: 24px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th, td {
+      padding: 9px 7px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      color: var(--muted);
+      font-size: 11px;
+      text-transform: uppercase;
+    }
+
+    tr.highlight-team {
+      background: rgba(245, 158, 11, 0.12);
+      font-weight: 700;
+    }
+
+    /* Player Grid (Kader & Kasse) */
+    .player-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .tile-item {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      cursor: pointer;
+      user-select: none;
+      position: relative;
+    }
+
+    .avatar {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #1e293b, #334155);
+      border: 2px solid rgba(245, 158, 11, 0.45);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 17px;
+      color: var(--accent);
+      margin-bottom: 8px;
+      overflow: hidden;
+    }
+
+    .avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .player-name {
+      font-size: 13.5px;
+      font-weight: 700;
+      line-height: 1.25;
+      margin-bottom: 4px;
+    }
+
+    .badge-row {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .mini-badge {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: var(--card-2);
+      color: var(--muted);
+    }
+
+    .mini-badge.admin {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .mini-badge.edel {
+      background: var(--blue-soft);
+      color: var(--blue);
+    }
+
+    .balance-tag {
+      margin-top: 6px;
+      font-size: 13px;
+      font-weight: 800;
+    }
+
+    .bal-pos { color: var(--green); }
+    .bal-neg { color: var(--red); }
+
+    /* Tournament */
+    .chip-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    .player-chip {
+      padding: 7px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .player-chip.selected {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    .fd-pair-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 6px;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    @media (max-width: 480px) {
+      .fd-pair-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .t-match {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px;
+      margin-bottom: 9px;
+    }
+
+    .t-match-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .t-score-row {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .t-team {
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .t-team.right {
+      text-align: right;
+    }
+
+    .t-controls {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .leg-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card-2);
+      color: var(--text);
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .leg-score {
+      min-width: 44px;
+      text-align: center;
+      font-weight: 800;
+      font-size: 15px;
+      color: var(--accent);
+    }
+
+    /* Bottom Navigation */
+    .bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 50;
+      background: rgba(11, 17, 32, 0.96);
+      backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    }
+
+    .nav-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 5px 2px;
+      cursor: pointer;
+    }
+
+    .nav-btn span.ico {
+      font-size: 19px;
+      line-height: 1;
+    }
+
+    .nav-btn.active {
+      color: var(--accent);
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(2, 6, 23, 0.78);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 12px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    @media (min-width: 600px) {
+      .modal-backdrop {
+        align-items: center;
+      }
+    }
+
+    .modal-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      width: 100%;
+      max-width: 480px;
+      max-height: 86vh;
+      overflow-y: auto;
+      padding: 18px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+    }
+
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+
+    .modal-head h3 {
+      margin: 0;
+      font-size: 17px;
+    }
+
+    .close-btn {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      font-size: 16px;
+      cursor: pointer;
+    }
+
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .switch-row:last-child {
+      border-bottom: none;
+    }
+  </style>
+</head>
+<body>
+
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-logo">🎯</div>
+      <div>
+        <div class="brand-title">LOS DARTOS</div>
+        <div class="brand-sub" id="syncStatusText">
+          <span class="sync-dot" id="syncDot"></span>
+          <span>TSV Sparrieshoop · Live-Sync</span>
+        </div>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button class="icon-btn" id="manualSyncBtn" onclick="triggerManualSync()" title="Tabelle & Spielplan synchronisieren">🔄</button>
+      <button class="icon-btn" onclick="openNotifModal()" title="Benachrichtigungen">
+        🔔
+        <span class="notif-badge" id="notifBadge" style="display:none;">0</span>
+      </button>
+      <button class="user-pill" onclick="openUserModal()">
+        <span>👤</span>
+        <span id="currentUserName">Tino</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="toast" id="toast"></div>
+
+  <main class="container">
+    <!-- HOME -->
+    <section id="sec-home" class="section active"></section>
+
+    <!-- SPIELPLAN & TABELLE -->
+    <section id="sec-schedule" class="section"></section>
+
+    <!-- KADER -->
+    <section id="sec-roster" class="section"></section>
+
+    <!-- TURNIER -->
+    <section id="sec-tournament" class="section"></section>
+
+    <!-- KASSE -->
+    <section id="sec-cash" class="section"></section>
+  </main>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-tab="home" onclick="switchTab('home')">
+      <span class="ico">🏠</span>
+      <span>Home</span>
+    </button>
+    <button class="nav-btn" data-tab="schedule" onclick="switchTab('schedule')">
+      <span class="ico">📅</span>
+      <span>Spielplan</span>
+    </button>
+    <button class="nav-btn" data-tab="roster" onclick="switchTab('roster')">
+      <span class="ico">👥</span>
+      <span>Kader</span>
+    </button>
+    <button class="nav-btn" data-tab="tournament" onclick="switchTab('tournament')">
+      <span class="ico">🏆</span>
+      <span>Turnier</span>
+    </button>
+    <button class="nav-btn" data-tab="cash" onclick="switchTab('cash')">
+      <span class="ico">💶</span>
+      <span>Kasse</span>
+    </button>
+  </nav>
+
+  <!-- MODAL -->
+  <div class="modal-backdrop" id="modalBackdrop" onclick="if(event.target===this) closeModal()">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="modalTitle">Info</h3>
+        <button class="close-btn" onclick="closeModal()">✕</button>
+      </div>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, doc, onSnapshot, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAdaxmEL9TudtNkjqjEYDhuIMYHeJgp73M",
+      authDomain: "los-dartos-app.firebaseapp.com",
+      projectId: "los-dartos-app",
+      storageBucket: "los-dartos-app.firebasestorage.app",
+      messagingSenderId: "933251807766",
+      appId: "1:933251807766:web:c2e8b517db945935089337"
+    };
+
+    const DEFAULT_SYNC_URL = "https://raw.githubusercontent.com/tschierstedt/los-dartos-sync/main/data.json";
+    const STORAGE_KEY = "los_dartos_app_state_v4";
+    const LOCAL_PREFS_KEY = "los_dartos_local_prefs_v4";
+
+    const DEFAULT_PLAYERS = [
+      { id: "p1", name: "Tino Schierstedt", role: "Kapitän · Admin", admin: true, edel: true, photo: "", balance: 15.0 },
+      { id: "p2", name: "Stephan", role: "Spieler", admin: false, edel: true, photo: "", balance: 8.5 },
+      { id: "p3", name: "Malte", role: "Spieler", admin: false, edel: true, photo: "", balance: 12.0 },
+      { id: "p4", name: "Dennis", role: "Spieler", admin: false, edel: true, photo: "", balance: 5.0 },
+      { id: "p5", name: "Marcel", role: "Spieler", admin: false, edel: true, photo: "", balance: 10.0 },
+      { id: "p6", name: "Sascha", role: "Spieler", admin: false, edel: false, photo: "", balance: 6.5 },
+      { id: "p7", name: "Jan", role: "Spieler", admin: false, edel: true, photo: "", balance: 4.0 },
+      { id: "p8", name: "Christian", role: "Spieler", admin: false, edel: false, photo: "", balance: 9.0 },
+      { id: "p9", name: "Kevin", role: "Spieler", admin: false, edel: true, photo: "", balance: 7.5 },
+      { id: "p10", name: "Patrick", role: "Spieler", admin: false, edel: false, photo: "", balance: 11.0 },
+      { id: "p11", name: "Tobias", role: "Spieler", admin: false, edel: true, photo: "", balance: 3.5 },
+      { id: "p12", name: "Sven", role: "Spieler", admin: false, edel: false, photo: "", balance: 14.0 },
+      { id: "p13", name: "Marco", role: "Spieler", admin: false, edel: false, photo: "", balance: 6.0 },
+      { id: "p14", name: "Florian", role: "Spieler", admin: false, edel: true, photo: "", balance: 8.0 },
+      { id: "p15", name: "André", role: "Spieler", admin: false, edel: false, photo: "", balance: 10.5 }
+    ];
+
+    const DEFAULT_DRINKS = [
+      { id: "d1", name: "🍺 Bier / Alster", price: 2.0 },
+      { id: "d2", name: "🥤 Softdrink / Wasser", price: 1.5 },
+      { id: "d3", name: "🥃 Kurzer / Shot", price: 1.5 },
+      { id: "d4", name: "🎯 Strafe / Fehlwurf", price: 1.0 }
+    ];
+
+    function offsetISO(days) {
+      const d = new Date();
+      d.setDate(d.getDate() + days);
+      return d.toISOString().slice(0, 10);
+    }
+
+    function createInitialState() {
+      return {
+        players: JSON.parse(JSON.stringify(DEFAULT_PLAYERS)),
+        homeOrder: ["hero", "matches", "pinnwand", "about"],
+        aboutUs: {
+          text: "Willkommen bei den Los Dartos des TSV Sparrieshoop! Wir treten in der HHEDL sowie der EDEL an – bei uns stehen Teamgeist, Spaß am Board und faire Darts im Mittelpunkt.",
+          photos: []
+        },
+        pinnwand: [
+          {
+            id: "pin_welcome",
+            author: "Tino Schierstedt",
+            date: new Date().toLocaleDateString("de-DE"),
+            text: "Willkommen in unserer neuen Los Dartos Vereins-App! Bitte stimmt rechtzeitig für die kommenden Spieltage ab. 🎯"
+          }
+        ],
+        matches: [
+          {
+            id: "m_hhedl_next",
+            league: "HHEDL",
+            date: offsetISO(4),
+            time: "19:30",
+            home: "Los Dartos (TSV Sparrieshoop)",
+            away: "DC Elbe Flyers",
+            location: "Vereinsheim Sparrieshoop",
+            votes: { p1: "yes" }
+          }
+        ],
+        tables: {
+          hhedl: [
+            { rank: 1, team: "DC Elbe Flyers", games: 8, points: "14:2", legs: "68:28" },
+            { rank: 2, team: "Los Dartos", games: 8, points: "12:4", legs: "62:34" },
+            { rank: 3, team: "Pinneberg Arrows", games: 8, points: "10:6", legs: "54:42" },
+            { rank: 4, team: "Elmshorn Bulls", games: 8, points: "6:10", legs: "41:55" }
+          ],
+          edel: [
+            { rank: 1, team: "Nordic Darts", games: 6, points: "10", legs: "48:24" },
+            { rank: 2, team: "Los Dartos", games: 6, points: "8", legs: "44:28" },
+            { rank: 3, team: "Holstein Tops", games: 6, points: "6", legs: "36:36" }
+          ]
+        },
+        syncUrl: DEFAULT_SYNC_URL,
+        lastSync: "",
+        cashPin: "1896",
+        drinks: JSON.parse(JSON.stringify(DEFAULT_DRINKS)),
+        transactions: [],
+        tournament: null,
+        tournamentArchive: [],
+        updatedAt: Date.now()
+      };
+    }
+
+    function loadLocalPrefs() {
+      try {
+        const raw = localStorage.getItem(LOCAL_PREFS_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return {
+        currentUserId: "p1",
+        notifPinnwand: true,
+        notifVotes: true,
+        notifReminder: true,
+        reminderDays: 3,
+        lastReminderDate: "",
+        cashUnlocked: false
+      };
+    }
+
+    let prefs = loadLocalPrefs();
+    function saveLocalPrefs() {
+      try {
+        localStorage.setItem(LOCAL_PREFS_KEY, JSON.stringify(prefs));
+      } catch (e) {}
+    }
+
+    function cleanupLegacyPlaceholders(st) {
+      if (!st) return st;
+      if (Array.isArray(st.matches)) {
+        st.matches = st.matches.filter(m => m.id !== "m_edel_placeholder" && !/Platzhalter/i.test((m.home || "") + (m.away || "")));
+      }
+      if (Array.isArray(st.pinnwand)) {
+        st.pinnwand = st.pinnwand.filter(p => !(p.author === "Stephan" && /Test|Platzhalter|Hallo zusammen/i.test(p.text || "")));
+      }
+      if (!Array.isArray(st.homeOrder) || st.homeOrder.length < 4) {
+        st.homeOrder = ["hero", "matches", "pinnwand", "about"];
+      }
+      if (Array.isArray(st.players)) {
+        const tino = st.players.find(p => p.id === "p1" || /Tino Schierstedt/i.test(p.name));
+        if (tino) tino.admin = true;
+      }
+      return st;
+    }
+
+    function loadLocalState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return cleanupLegacyPlaceholders({ ...createInitialState(), ...parsed });
+        }
+      } catch (e) {}
+      return createInitialState();
+    }
+
+    let state = loadLocalState();
+    let activeTab = "home";
+    let scheduleSubTab = "matches";
+    let leagueFilter = "ALL";
+    let cashSubTab = "players";
+    let tournamentView = "matches";
+    let fixedPairsDraft = [];
+    let selectedTournamentPlayers = state.players.slice(0, 8).map(p => p.id);
+    let db = null;
+    let stateDocRef = null;
+    let firestoreReady = false;
+    let isRemoteApplying = false;
+
+    function getCurrentUser() {
+      return state.players.find(p => p.id === prefs.currentUserId) || state.players[0];
+    }
+
+    function isAdmin() {
+      const u = getCurrentUser();
+      return !!(u && (u.admin || u.id === "p1" || /Tino Schierstedt/i.test(u.name)));
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("show"), 2800);
+    }
+
+    function sendDeviceNotification(title, body) {
+      if ("Notification" in window && Notification.permission === "granted") {
+        try {
+          new Notification(title, { body, icon: "./icon-192.png" });
+        } catch (e) {}
+      }
+    }
+
+    async function persistState(silent = false) {
+      state.updatedAt = Date.now();
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {}
+      if (firestoreReady && stateDocRef && !isRemoteApplying) {
+        try {
+          await setDoc(stateDocRef, state);
+        } catch (e) {
+          console.warn("Firestore sync delayed:", e);
+        }
+      }
+      if (!silent) renderAll();
+    }
+
+    // Firebase Realtime Setup
+    async function initFirebase() {
+      try {
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        db = getFirestore(app);
+        stateDocRef = doc(db, "artifacts", "los-dartos", "public", "data");
+
+        onAuthStateChanged(auth, async (user) => {
+          if (!user) return;
+          firestoreReady = true;
+          updateSyncIndicator(true);
+
+          try {
+            const snap = await getDoc(stateDocRef);
+            if (!snap.exists()) {
+              await setDoc(stateDocRef, state);
+            }
+          } catch (e) {}
+
+          onSnapshot(stateDocRef, (snapshot) => {
+            if (!snapshot.exists()) return;
+            const remote = cleanupLegacyPlaceholders(snapshot.data());
+            const prevPinId = state.pinnwand?.[0]?.id;
+            const prevVotesJson = JSON.stringify((state.matches || []).map(m => m.votes || {}));
+
+            isRemoteApplying = true;
+            state = { ...createInitialState(), ...remote };
+            try {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            } catch (e) {}
+            isRemoteApplying = false;
+
+            const newPin = state.pinnwand?.[0];
+            if (prefs.notifPinnwand && newPin && newPin.id !== prevPinId && newPin.author !== getCurrentUser().name) {
+              showToast(`📌 Neuer Pinnwand-Eintrag von ${newPin.author}`);
+              sendDeviceNotification("Los Dartos – Pinnwand", `${newPin.author}: ${newPin.text}`);
+            }
+
+            const newVotesJson = JSON.stringify((state.matches || []).map(m => m.votes || {}));
+            if (prefs.notifVotes && prevVotesJson !== newVotesJson) {
+              showToast("🎯 Neue Spiel-Abstimmung eingegangen");
+            }
+
+            renderAll();
+          }, (err) => {
+            console.warn("Snapshot error:", err);
+            updateSyncIndicator(false);
+          });
+        });
+
+        await signInAnonymously(auth);
+      } catch (e) {
+        console.warn("Offline mode:", e);
+        updateSyncIndicator(false);
+      }
+    }
+
+    function updateSyncIndicator(online) {
+      const dot = document.getElementById("syncDot");
+      const txt = document.getElementById("syncStatusText");
+      if (!dot || !txt) return;
+      if (online) {
+        dot.classList.remove("offline");
+        txt.innerHTML = `<span class="sync-dot" id="syncDot"></span><span>TSV Sparrieshoop · Live-Sync aktiv</span>`;
+      } else {
+        dot.classList.add("offline");
+        txt.innerHTML = `<span class="sync-dot offline" id="syncDot"></span><span>TSV Sparrieshoop · Lokal gespeichert</span>`;
+      }
+    }
+
+    // External GitHub JSON Sync (HHEDL & EDEL)
+    function extractCleanEdelPoints(row) {
+      const candidates = [row.points, row.punkte, row.pts, row.score];
+      for (const c of candidates) {
+        if (c === undefined || c === null) continue;
+        const s = String(c).trim();
+        if (s && !s.includes(":") && !s.includes("/")) return s;
+      }
+      if (row.points && String(row.points).includes(":")) {
+        return String(row.points).split(":")[0].trim();
+      }
+      return "0";
+    }
+
+    async function runExternalSync(manual = false) {
+      const btn = document.getElementById("manualSyncBtn");
+      if (btn) btn.classList.add("spin");
+      try {
+        const url = (state.syncUrl || DEFAULT_SYNC_URL) + "?t=" + Date.now();
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+
+        let changed = false;
+
+        if (data.tables) {
+          if (Array.isArray(data.tables.hhedl) && data.tables.hhedl.length) {
+            state.tables.hhedl = data.tables.hhedl.map((r, i) => ({
+              rank: r.rank || i + 1,
+              team: r.team || r.name || "Team",
+              games: r.games ?? r.spiele ?? 0,
+              points: String(r.points ?? r.punkte ?? "0"),
+              legs: String(r.legs ?? r.tore ?? "0:0")
+            }));
+            changed = true;
+          }
+          if (Array.isArray(data.tables.edel) && data.tables.edel.length) {
+            state.tables.edel = data.tables.edel.map((r, i) => ({
+              rank: r.rank || i + 1,
+              team: r.team || r.name || "Team",
+              games: r.games ?? r.spiele ?? 0,
+              points: extractCleanEdelPoints(r),
+              legs: String(r.legs ?? r.tore ?? "0:0")
+            }));
+            changed = true;
+          }
+        }
+
+        const incomingMatches = [];
+        if (Array.isArray(data.matches)) incomingMatches.push(...data.matches);
+        if (data.schedule) {
+          if (Array.isArray(data.schedule.hhedl)) incomingMatches.push(...data.schedule.hhedl.map(m => ({ ...m, league: "HHEDL" })));
+          if (Array.isArray(data.schedule.edel)) incomingMatches.push(...data.schedule.edel.map(m => ({ ...m, league: "EDEL" })));
+        }
+
+        if (incomingMatches.length) {
+          const existingMap = new Map((state.matches || []).map(m => [m.id, m]));
+          incomingMatches.forEach((m, idx) => {
+            const id = m.id || `sync_${(m.league || "HHEDL").toLowerCase()}_${m.date || idx}_${(m.away || m.home || "").slice(0, 10)}`;
+            const old = existingMap.get(id);
+            existingMap.set(id, {
+              id,
+              league: m.league || "HHEDL",
+              date: m.date || offsetISO(7),
+              time: m.time || "19:30",
+              home: m.home || "Los Dartos",
+              away: m.away || "Gegner",
+              location: m.location || "Sparrieshoop",
+              votes: old ? (old.votes || {}) : (m.votes || {})
+            });
+          });
+          state.matches = cleanupLegacyPlaceholders({ matches: Array.from(existingMap.values()) }).matches;
+          changed = true;
+        }
+
+        state.lastSync = new Date().toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" });
+        if (changed) await persistState(true);
+        renderAll();
+        checkVotingReminders(false);
+        if (manual) showToast("✅ Spielplan & Tabellen aktualisiert!");
+      } catch (err) {
+        console.warn("Sync info:", err);
+        if (manual) showToast("⚠️ Sync momentan nicht erreichbar");
+      } finally {
+        if (btn) btn.classList.remove("spin");
+      }
+    }
+
+    window.triggerManualSync = () => runExternalSync(true);
+
+    // Voting Reminders
+    function getPendingReminderMatches() {
+      const user = getCurrentUser();
+      const daysLimit = Number(prefs.reminderDays || 3);
+      const now = new Date();
+      now.setHours(0, 0, 0, 0);
+
+      return (state.matches || []).filter(m => {
+        if (!m.date) return false;
+        if (m.league === "EDEL" && !user.edel) return false;
+        const mDate = new Date(m.date + "T00:00:00");
+        const diffDays = Math.round((mDate - now) / (1000 * 60 * 60 * 24));
+        if (diffDays < 0 || diffDays > daysLimit) return false;
+        const myVote = m.votes && m.votes[user.id];
+        return !myVote;
+      });
+    }
+
+    function checkVotingReminders(forceAlert = false) {
+      const pending = getPendingReminderMatches();
+      const badge = document.getElementById("notifBadge");
+      if (badge) {
+        if (pending.length > 0 && prefs.notifReminder) {
+          badge.style.display = "grid";
+          badge.textContent = String(pending.length);
+        } else {
+          badge.style.display = "none";
+        }
+      }
+
+      if (!prefs.notifReminder) return;
+      const todayKey = new Date().toISOString().slice(0, 10);
+      if (pending.length > 0 && (forceAlert || prefs.lastReminderDate !== todayKey)) {
+        prefs.lastReminderDate = todayKey;
+        saveLocalPrefs();
+        const nextM = pending[0];
+        const msg = `⏰ Bitte noch abstimmen: ${nextM.league} am ${formatDateDE(nextM.date)} (${nextM.home} vs. ${nextM.away})`;
+        showToast(msg);
+        sendDeviceNotification("Los Dartos – Abstimmung offen", msg);
+      } else if (forceAlert && pending.length === 0) {
+        showToast("✅ Alle anstehenden Spiele sind bereits abgestimmt!");
+      }
+    }
+
+    // Image Compression Helper
+    function compressImageFile(file, maxSize = 360, quality = 0.72) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            const canvas = document.createElement("canvas");
+            let w = img.width;
+            let h = img.height;
+            if (w > h && w > maxSize) {
+              h = Math.round((h * maxSize) / w);
+              w = maxSize;
+            } else if (h >= w && h > maxSize) {
+              w = Math.round((w * maxSize) / h);
+              h = maxSize;
+            }
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL("image/jpeg", quality));
+          };
+          img.onerror = reject;
+          img.src = ev.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // Long-Press Drag & Drop Reordering
+    function attachLongPressDrag(container, itemSelector, onReorder) {
+      if (!container) return;
+      let dragItem = null;
+      let pressTimer = null;
+      let isDragging = false;
+
+      const items = Array.from(container.querySelectorAll(itemSelector));
+      items.forEach((item) => {
+        item.addEventListener("pointerdown", (e) => {
+          if (e.target.closest("button, input, textarea, select, a, label")) return;
+          pressTimer = setTimeout(() => {
+            isDragging = true;
+            dragItem = item;
+            item.classList.add("dragging");
+            if (navigator.vibrate) navigator.vibrate(25);
+          }, 350);
+        });
+
+        item.addEventListener("pointermove", (e) => {
+          if (!isDragging || !dragItem) return;
+          e.preventDefault();
+          const targetEl = document.elementFromPoint(e.clientX, e.clientY)?.closest(itemSelector);
+          if (targetEl && targetEl !== dragItem && targetEl.parentElement === container) {
+            const rect = targetEl.getBoundingClientRect();
+            const after = e.clientY > rect.top + rect.height / 2 || e.clientX > rect.left + rect.width / 2;
+            if (after) {
+              targetEl.after(dragItem);
+            } else {
+              targetEl.before(dragItem);
+            }
+          }
+        });
+
+        const endDrag = () => {
+          clearTimeout(pressTimer);
+          if (isDragging && dragItem) {
+            dragItem.classList.remove("dragging");
+            const newOrder = Array.from(container.querySelectorAll(itemSelector)).map(el => el.dataset.dragId);
+            isDragging = false;
+            dragItem = null;
+            onReorder(newOrder);
+          }
+        };
+
+        item.addEventListener("pointerup", endDrag);
+        item.addEventListener("pointercancel", endDrag);
+      });
+    }
+
+    // Navigation & Modals
+    window.switchTab = (tab) => {
+      activeTab = tab;
+      document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
+      const target = document.getElementById("sec-" + tab);
+      if (target) target.classList.add("active");
+      document.querySelectorAll(".nav-btn").forEach(b => {
+        b.classList.toggle("active", b.dataset.tab === tab);
+      });
+      renderAll();
+    };
+
+    window.jumpToTable = (league) => {
+      scheduleSubTab = "tables";
+      leagueFilter = league;
+      switchTab("schedule");
+    };
+
+    function openModal(title, html) {
+      document.getElementById("modalTitle").textContent = title;
+      document.getElementById("modalBody").innerHTML = html;
+      document.getElementById("modalBackdrop").classList.add("open");
+    }
+
+    window.closeModal = () => {
+      document.getElementById("modalBackdrop").classList.remove("open");
+    };
+
+    window.openUserModal = () => {
+      const current = getCurrentUser();
+      const options = state.players.map(p =>
+        `<option value="${p.id}" ${p.id === current.id ? "selected" : ""}>${escapeHTML(p.name)}${p.admin ? " 🛡️" : ""}</option>`
+      ).join("");
+
+      openModal("👤 Spielerprofil wählen", `
+        <div class="form-group">
+          <label class="form-label">Als welcher Spieler bist du eingeloggt?</label>
+          <select class="select" onchange="selectCurrentUser(this.value)">${options}</select>
+        </div>
+        <p style="font-size:12px;color:var(--muted);margin-top:8px;">
+          Status: <strong>${isAdmin() ? "🛡️ Administrator" : "🎯 Mannschaftsmitglied"}</strong>
+        </p>
+        <div style="margin-top:12px;display:flex;gap:8px;">
+          <button class="btn btn-secondary" style="flex:1;" onclick="closeModal();openNotifModal();">🔔 Benachrichtigungen</button>
+          <button class="btn" style="flex:1;" onclick="closeModal()">Fertig</button>
+        </div>
+      `);
+    };
+
+    window.selectCurrentUser = (id) => {
+      prefs.currentUserId = id;
+      saveLocalPrefs();
+      renderAll();
+      checkVotingReminders(false);
+      showToast(`👋 Eingeloggt als ${getCurrentUser().name}`);
+    };
+
+    window.openNotifModal = () => {
+      const perm = ("Notification" in window) ? Notification.permission : "unsupported";
+      openModal("🔔 Benachrichtigungen & Erinnerung", `
+        <div class="switch-row">
+          <div>
+            <strong>📌 Pinnwand-Einträge</strong>
+            <div style="font-size:12px;color:var(--muted);">Hinweis bei neuen Nachrichten im Team</div>
+          </div>
+          <input type="checkbox" ${prefs.notifPinnwand ? "checked" : ""} onchange="togglePref('notifPinnwand', this.checked)" />
+        </div>
+        <div class="switch-row">
+          <div>
+            <strong>🎯 Spiel-Abstimmungen</strong>
+            <div style="font-size:12px;color:var(--muted);">Info wenn Spieler zu- oder absagen</div>
+          </div>
+          <input type="checkbox" ${prefs.notifVotes ? "checked" : ""} onchange="togglePref('notifVotes', this.checked)" />
+        </div>
+        <div class="switch-row">
+          <div>
+            <strong>⏰ Abstimmungs-Erinnerung</strong>
+            <div style="font-size:12px;color:var(--muted);">Erinnert dich rechtzeitig vor jedem Spiel</div>
+          </div>
+          <input type="checkbox" ${prefs.notifReminder ? "checked" : ""} onchange="togglePref('notifReminder', this.checked)" />
+        </div>
+        <div class="form-group" style="margin-top:12px;">
+          <label class="form-label">Erinnerung wie viele Tage vor dem Spiel? (1–30 Tage)</label>
+          <input type="number" min="1" max="30" class="input" value="${prefs.reminderDays || 3}" onchange="setNotifReminderDays(this.value)" />
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+          <button class="btn btn-secondary btn-sm" onclick="checkVotingReminders(true)">⏰ Spiele jetzt prüfen</button>
+          ${perm !== "granted" && perm !== "unsupported" ? `<button class="btn btn-sm" onclick="requestBrowserNotif()">📲 System-Mitteilungen erlauben</button>` : ""}
+          <button class="btn btn-secondary btn-sm" onclick="testNotification()">🔔 Test-Meldung</button>
+        </div>
+      `);
+    };
+
+    window.togglePref = (key, val) => {
+      prefs[key] = val;
+      saveLocalPrefs();
+      checkVotingReminders(false);
+    };
+
+    window.setNotifReminderDays = (val) => {
+      const n = Math.max(1, Math.min(30, parseInt(val, 10) || 3));
+      prefs.reminderDays = n;
+      prefs.lastReminderDate = "";
+      saveLocalPrefs();
+      renderAll();
+      showToast(`⏰ Erinnerung auf ${n} Tag(e) vor Spielbeginn gesetzt`);
+    };
+
+    window.requestBrowserNotif = async () => {
+      if (!("Notification" in window)) return;
+      const res = await Notification.requestPermission();
+      if (res === "granted") {
+        showToast("✅ System-Benachrichtigungen aktiviert!");
+        openNotifModal();
+      } else {
+        showToast("⚠️ Berechtigung nicht erteilt");
+      }
+    };
+
+    window.testNotification = () => {
+      showToast("🔔 Test-Benachrichtigung: Good Darts, Los Dartos!");
+      sendDeviceNotification("Los Dartos – Test", "Benachrichtigungen funktionieren einwandfrei! 🎯");
+    };
+
+    // Helpers
+    function escapeHTML(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function formatDateDE(iso) {
+      if (!iso) return "";
+      const parts = iso.split("-");
+      if (parts.length !== 3) return iso;
+      return `${parts[2]}.${parts[1]}.${parts[0]}`;
+    }
+
+    function getInitials(name) {
+      return String(name || "?")
+        .split(" ")
+        .map(w => w[0])
+        .join("")
+        .toUpperCase()
+        .slice(0, 2);
+    }
+
+    function findOurStanding(list) {
+      if (!Array.isArray(list) || !list.length) return { rank: "-", points: "-" };
+      const hit = list.find(r => /dartos|sparrieshoop/i.test(r.team || ""));
+      return hit || list[0];
+    }
+
+    // RENDER HOME
+    function renderHome() {
+      const sec = document.getElementById("sec-home");
+      const user = getCurrentUser();
+      const firstName = user.name.split(" ")[0];
+      const hhedlPos = findOurStanding(state.tables?.hhedl);
+      const edelPos = findOurStanding(state.tables?.edel);
+      const pending = getPendingReminderMatches();
+
+      const upcoming = [...(state.matches || [])]
+        .filter(m => m.date >= new Date().toISOString().slice(0, 10))
+        .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
+        .slice(0, 3);
+
+      const blocks = {
+        hero: `
+          <div class="card hero-banner" data-drag-id="hero">
+            <div class="hero-top">
+              <h1 class="hero-greeting">Hallo ${escapeHTML(firstName)}! 🎯</h1>
+              <div class="rank-badges">
+                <div class="rank-badge" onclick="jumpToTable('HHEDL')">
+                  <span>🎯 HHEDL:</span>
+                  <strong>Platz ${escapeHTML(hhedlPos.rank)}</strong>
+                  <small>(${escapeHTML(hhedlPos.points)} Pkt)</small>
+                </div>
+                <div class="rank-badge" onclick="jumpToTable('EDEL')">
+                  <span>🏆 EDEL:</span>
+                  <strong>Platz ${escapeHTML(edelPos.rank)}</strong>
+                  <small>(${escapeHTML(edelPos.points)} Pkt)</small>
+                </div>
+              </div>
+            </div>
+            <div style="margin-top:8px;font-size:12px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;">
+              <span>${state.lastSync ? `Letzter Tabellen-Sync: ${escapeHTML(state.lastSync)}` : "Bereit für den nächsten Spieltag"}</span>
+              <span class="drag-hint">⠿ Kacheln halten zum Sortieren</span>
+            </div>
+          </div>
+        `,
+        matches: `
+          <div class="card" data-drag-id="matches">
+            <div class="card-header">
+              <h2 class="card-title">📅 Nächste Spiele & Abstimmung</h2>
+              <button class="btn btn-secondary btn-sm" onclick="switchTab('schedule')">Alle</button>
+            </div>
+            ${pending.length > 0 ? `
+              <div class="reminder-box">
+                <div>
+                  <strong>⏰ Abstimmung offen (${pending.length})</strong>
+                  <span>${escapeHTML(pending[0].league)} am ${formatDateDE(pending[0].date)} vs. ${escapeHTML(pending[0].away)}</span>
+                </div>
+                <button class="btn btn-sm" onclick="voteMatch('${pending[0].id}', 'yes')">✅ Jetzt zusagen</button>
+              </div>
+            ` : ""}
+            ${upcoming.length ? upcoming.map(m => renderMatchCardHTML(m)).join("") : `<p style="color:var(--muted);font-size:13px;margin:0;">Aktuell keine kommenden Spiele eingetragen.</p>`}
+          </div>
+        `,
+        pinnwand: `
+          <div class="card" data-drag-id="pinnwand">
+            <div class="card-header">
+              <h2 class="card-title">📌 Mannschafts-Pinnwand</h2>
+            </div>
+            <div style="display:flex;gap:8px;margin-bottom:12px;">
+              <input class="input" id="newPinInput" placeholder="Nachricht an die Mannschaft schreiben..." />
+              <button class="btn" onclick="addPinPost()">Posten</button>
+            </div>
+            ${(state.pinnwand || []).map(p => `
+              <div class="pin-item">
+                <div class="pin-head">
+                  <span>${escapeHTML(p.author)}</span>
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <small>${escapeHTML(p.date)}</small>
+                    ${(isAdmin() || p.author === user.name) ? `<button class="btn btn-secondary btn-sm" style="padding:2px 6px;" onclick="deletePinPost('${p.id}')">🗑️</button>` : ""}
+                  </div>
+                </div>
+                <div class="pin-text">${escapeHTML(p.text)}</div>
+              </div>
+            `).join("")}
+          </div>
+        `,
+        about: `
+          <div class="card" data-drag-id="about">
+            <div class="card-header">
+              <h2 class="card-title">🎯 Über uns – Los Dartos</h2>
+              ${isAdmin() ? `<button class="btn btn-secondary btn-sm" onclick="openEditAboutModal()">✏️ Bearbeiten</button>` : ""}
+            </div>
+            <p style="font-size:13.5px;line-height:1.5;margin:0 0 8px 0;color:var(--text);">${escapeHTML(state.aboutUs?.text || "")}</p>
+            ${isAdmin() ? `
+              <label class="btn btn-secondary btn-sm" style="margin-top:4px;">
+                📷 Vereinsfoto hochladen
+                <input type="file" accept="image/*" style="display:none;" onchange="uploadAboutPhoto(event)" />
+              </label>
+            ` : ""}
+            ${(state.aboutUs?.photos && state.aboutUs.photos.length) ? `
+              <div class="about-gallery">
+                ${state.aboutUs.photos.map((src, idx) => `
+                  <div class="about-photo">
+                    <img src="${src}" alt="Los Dartos Foto" />
+                    ${isAdmin() ? `<button class="photo-del" onclick="deleteAboutPhoto(${idx})">✕</button>` : ""}
+                  </div>
+                `).join("")}
+              </div>
+            ` : ""}
+          </div>
+        `
+      };
+
+      const order = state.homeOrder || ["hero", "matches", "pinnwand", "about"];
+      sec.innerHTML = `<div id="homeTilesContainer">${order.map(k => blocks[k] || "").join("")}</div>`;
+
+      attachLongPressDrag(document.getElementById("homeTilesContainer"), "[data-drag-id]", (newOrder) => {
+        state.homeOrder = newOrder;
+        persistState(true);
+        showToast("✅ Startseiten-Reihenfolge gespeichert");
+      });
+    }
+
+    window.addPinPost = async () => {
+      const inp = document.getElementById("newPinInput");
+      const text = inp ? inp.value.trim() : "";
+      if (!text) return;
+      state.pinnwand.unshift({
+        id: "pin_" + Date.now(),
+        author: getCurrentUser().name,
+        date: new Date().toLocaleDateString("de-DE"),
+        text
+      });
+      inp.value = "";
+      await persistState();
+      showToast("📌 Beitrag auf der Pinnwand veröffentlicht");
+    };
+
+    window.deletePinPost = async (id) => {
+      state.pinnwand = state.pinnwand.filter(p => p.id !== id);
+      await persistState();
+      showToast("🗑️ Beitrag gelöscht");
+    };
+
+    window.openEditAboutModal = () => {
+      if (!isAdmin()) return;
+      openModal("🎯 Über uns bearbeiten", `
+        <div class="form-group">
+          <label class="form-label">Vereinstext</label>
+          <textarea class="textarea" id="aboutTextEdit">${escapeHTML(state.aboutUs?.text || "")}</textarea>
+        </div>
+        <button class="btn" style="width:100%;" onclick="saveAboutText()">💾 Speichern</button>
+      `);
+    };
+
+    window.saveAboutText = async () => {
+      const val = document.getElementById("aboutTextEdit").value.trim();
+      state.aboutUs.text = val;
+      closeModal();
+      await persistState();
+      showToast("✅ „Über uns“ gespeichert");
+    };
+
+    window.uploadAboutPhoto = async (ev) => {
+      if (!isAdmin()) return;
+      const file = ev.target.files?.[0];
+      if (!file) return;
+      try {
+        const dataUrl = await compressImageFile(file, 420, 0.72);
+        if (!Array.isArray(state.aboutUs.photos)) state.aboutUs.photos = [];
+        state.aboutUs.photos.push(dataUrl);
+        await persistState();
+        showToast("📷 Foto hinzugefügt");
+      } catch (e) {
+        showToast("⚠️ Bild konnte nicht verarbeitet werden");
+      }
+    };
+
+    window.deleteAboutPhoto = async (idx) => {
+      if (!isAdmin()) return;
+      state.aboutUs.photos.splice(idx, 1);
+      await persistState();
+      showToast("🗑️ Foto entfernt");
+    };
+
+    // MATCHES & VOTING
+    function renderMatchCardHTML(m) {
+      const user = getCurrentUser();
+      const votes = m.votes || {};
+      const myVote = votes[user.id] || "";
+      const yesNames = [];
+      const maybeNames = [];
+      const noNames = [];
+
+      Object.entries(votes).forEach(([pid, v]) => {
+        const pl = state.players.find(x => x.id === pid);
+        const label = pl ? pl.name.split(" ")[0] : pid;
+        if (v === "yes") yesNames.push(label);
+        else if (v === "maybe") maybeNames.push(label);
+        else if (v === "no") noNames.push(label);
+      });
+
+      return `
+        <div class="match-card">
+          <div class="match-meta">
+            <span class="league-pill ${m.league === "EDEL" ? "edel" : ""}">${escapeHTML(m.league)}</span>
+            <span>📅 ${formatDateDE(m.date)} · ⏰ ${escapeHTML(m.time || "19:30")} Uhr</span>
+            ${isAdmin() ? `<button class="btn btn-secondary btn-sm" style="padding:2px 6px;" onclick="deleteMatch('${m.id}')">🗑️</button>` : ""}
+          </div>
+          <div class="match-teams">${escapeHTML(m.home)} vs. ${escapeHTML(m.away)}</div>
+          <div class="match-loc">📍 ${escapeHTML(m.location || "Sparrieshoop")}</div>
+          <div class="vote-row">
+            <button class="vote-btn ${myVote === "yes" ? "active-yes" : ""}" onclick="voteMatch('${m.id}', 'yes')">✅ Dabei (${yesNames.length})</button>
+            <button class="vote-btn ${myVote === "maybe" ? "active-maybe" : ""}" onclick="voteMatch('${m.id}', 'maybe')">❓ Unsicher (${maybeNames.length})</button>
+            <button class="vote-btn ${myVote === "no" ? "active-no" : ""}" onclick="voteMatch('${m.id}', 'no')">❌ Absage (${noNames.length})</button>
+          </div>
+          <div class="voter-list">
+            ${yesNames.length ? `<div>✅ <strong>Dabei:</strong> ${escapeHTML(yesNames.join(", "))}</div>` : ""}
+            ${maybeNames.length ? `<div>❓ <strong>Unsicher:</strong> ${escapeHTML(maybeNames.join(", "))}</div>` : ""}
+            ${noNames.length ? `<div>❌ <strong>Abgesagt:</strong> ${escapeHTML(noNames.join(", "))}</div>` : ""}
+          </div>
+        </div>
+      `;
+    }
+
+    window.voteMatch = async (matchId, choice) => {
+      const m = state.matches.find(x => x.id === matchId);
+      if (!m) return;
+      if (!m.votes) m.votes = {};
+      const uid = getCurrentUser().id;
+      m.votes[uid] = choice;
+      await persistState();
+      checkVotingReminders(false);
+      showToast("✅ Deine Abstimmung wurde gespeichert");
+    };
+
+    window.deleteMatch = async (id) => {
+      if (!isAdmin()) return;
+      state.matches = state.matches.filter(m => m.id !== id);
+      await persistState();
+      showToast("🗑️ Spiel entfernt");
+    };
+
+    // RENDER SCHEDULE & TABLES
+    function renderSchedule() {
+      const sec = document.getElementById("sec-schedule");
+      const filteredMatches = [...(state.matches || [])]
+        .filter(m => leagueFilter === "ALL" || m.league === leagueFilter)
+        .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+
+      sec.innerHTML = `
+        <div class="segmented">
+          <button class="seg-btn ${scheduleSubTab === "matches" ? "active" : ""}" onclick="setScheduleSubTab('matches')">📅 Spielplan</button>
+          <button class="seg-btn ${scheduleSubTab === "tables" ? "active" : ""}" onclick="setScheduleSubTab('tables')">📊 Tabelle & Sync</button>
+        </div>
+
+        ${scheduleSubTab === "matches" ? `
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">📅 Spielplan</h2>
+              ${isAdmin() ? `<button class="btn btn-sm" onclick="openAddMatchModal()">+ Spiel</button>` : ""}
+            </div>
+            <div class="segmented cols-3">
+              <button class="seg-btn ${leagueFilter === "ALL" ? "active" : ""}" onclick="setLeagueFilter('ALL')">Alle</button>
+              <button class="seg-btn ${leagueFilter === "HHEDL" ? "active" : ""}" onclick="setLeagueFilter('HHEDL')">HHEDL</button>
+              <button class="seg-btn ${leagueFilter === "EDEL" ? "active" : ""}" onclick="setLeagueFilter('EDEL')">EDEL</button>
+            </div>
+            ${filteredMatches.length ? filteredMatches.map(m => renderMatchCardHTML(m)).join("") : `<p style="color:var(--muted);font-size:13px;">Keine Spiele in dieser Auswahl.</p>`}
+          </div>
+        ` : `
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">🎯 HHEDL Tabelle</h2>
+              <div style="display:flex;gap:6px;">
+                <button class="btn btn-secondary btn-sm" onclick="triggerManualSync()">🔄 Sync</button>
+                ${isAdmin() ? `<button class="btn btn-secondary btn-sm" onclick="openSyncSettingsModal()">⚙️</button>` : ""}
+              </div>
+            </div>
+            ${renderLeagueTableHTML("hhedl", state.tables?.hhedl || [])}
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">🏆 EDEL Tabelle</h2>
+              <span style="font-size:11px;color:var(--muted);">Punktewertung</span>
+            </div>
+            ${renderLeagueTableHTML("edel", state.tables?.edel || [])}
+          </div>
+        `}
+      `;
+    }
+
+    function renderLeagueTableHTML(leagueKey, rows) {
+      return `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Mannschaft</th>
+                <th>Sp.</th>
+                <th>Pkt.</th>
+                <th>Legs</th>
+                ${isAdmin() ? `<th></th>` : ""}
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map((r, idx) => `
+                <tr class="${/dartos|sparrieshoop/i.test(r.team) ? "highlight-team" : ""}">
+                  <td>${escapeHTML(r.rank)}</td>
+                  <td>${escapeHTML(r.team)}</td>
+                  <td>${escapeHTML(r.games)}</td>
+                  <td><strong>${escapeHTML(r.points)}</strong></td>
+                  <td>${escapeHTML(r.legs)}</td>
+                  ${isAdmin() ? `<td><button class="btn btn-secondary btn-sm" style="padding:2px 6px;" onclick="openEditTableRowModal('${leagueKey}', ${idx})">✏️</button></td>` : ""}
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    window.setScheduleSubTab = (t) => { scheduleSubTab = t; renderSchedule(); };
+    window.setLeagueFilter = (f) => { leagueFilter = f; renderSchedule(); };
+
+    window.openAddMatchModal = () => {
+      openModal("➕ Neues Spiel eintragen", `
+        <div class="form-group">
+          <label class="form-label">Liga</label>
+          <select class="select" id="newMatchLeague">
+            <option value="HHEDL">HHEDL</option>
+            <option value="EDEL">EDEL</option>
+          </select>
+        </div>
+        <div class="grid-2">
+          <div class="form-group">
+            <label class="form-label">Datum</label>
+            <input type="date" class="input" id="newMatchDate" value="${offsetISO(7)}" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Uhrzeit</label>
+            <input type="time" class="input" id="newMatchTime" value="19:30" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Heimmannschaft</label>
+          <input class="input" id="newMatchHome" value="Los Dartos (TSV Sparrieshoop)" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Gastmannschaft</label>
+          <input class="input" id="newMatchAway" placeholder="Gegner eintragen" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Spielort</label>
+          <input class="input" id="newMatchLoc" value="Vereinsheim Sparrieshoop" />
+        </div>
+        <button class="btn" style="width:100%;" onclick="saveNewMatch()">💾 Spiel speichern</button>
+      `);
+    };
+
+    window.saveNewMatch = async () => {
+      const away = document.getElementById("newMatchAway").value.trim();
+      if (!away) return showToast("⚠️ Bitte Gastmannschaft eingeben");
+      state.matches.push({
+        id: "m_" + Date.now(),
+        league: document.getElementById("newMatchLeague").value,
+        date: document.getElementById("newMatchDate").value,
+        time: document.getElementById("newMatchTime").value,
+        home: document.getElementById("newMatchHome").value.trim(),
+        away,
+        location: document.getElementById("newMatchLoc").value.trim(),
+        votes: {}
+      });
+      closeModal();
+      await persistState();
+      showToast("✅ Spiel hinzugefügt");
+    };
+
+    window.openEditTableRowModal = (leagueKey, idx) => {
+      if (!isAdmin()) return;
+      const row = state.tables[leagueKey][idx];
+      openModal("✏️ Tabellenzeile bearbeiten", `
+        <div class="form-group">
+          <label class="form-label">Mannschaft</label>
+          <input class="input" id="editRowTeam" value="${escapeHTML(row.team)}" />
+        </div>
+        <div class="grid-2">
+          <div class="form-group">
+            <label class="form-label">Spiele</label>
+            <input type="number" class="input" id="editRowGames" value="${escapeHTML(row.games)}" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Punkte</label>
+            <input class="input" id="editRowPoints" value="${escapeHTML(row.points)}" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Legs</label>
+          <input class="input" id="editRowLegs" value="${escapeHTML(row.legs)}" />
+        </div>
+        <button class="btn" style="width:100%;" onclick="saveTableRow('${leagueKey}', ${idx})">💾 Speichern</button>
+      `);
+    };
+
+    window.saveTableRow = async (leagueKey, idx) => {
+      const row = state.tables[leagueKey][idx];
+      row.team = document.getElementById("editRowTeam").value.trim();
+      row.games = Number(document.getElementById("editRowGames").value) || 0;
+      row.points = document.getElementById("editRowPoints").value.trim();
+      row.legs = document.getElementById("editRowLegs").value.trim();
+      closeModal();
+      await persistState();
+      showToast("✅ Tabelle aktualisiert");
+    };
+
+    window.openSyncSettingsModal = () => {
+      if (!isAdmin()) return;
+      openModal("⚙️ GitHub Sync-Quelle (Admin)", `
+        <div class="form-group">
+          <label class="form-label">JSON-URL für automatischen Hintergrund-Sync</label>
+          <input class="input" id="syncUrlInput" value="${escapeHTML(state.syncUrl || DEFAULT_SYNC_URL)}" />
+        </div>
+        <button class="btn" style="width:100%;" onclick="saveSyncUrl()">💾 URL speichern & jetzt syncen</button>
+      `);
+    };
+
+    window.saveSyncUrl = async () => {
+      state.syncUrl = document.getElementById("syncUrlInput").value.trim() || DEFAULT_SYNC_URL;
+      closeModal();
+      await runExternalSync(true);
+    };
+
+    // RENDER ROSTER (KADER)
+    function renderRoster() {
+      const sec = document.getElementById("sec-roster");
+      sec.innerHTML = `
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">👥 Kader (${state.players.length})</h2>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="drag-hint">⠿ Halten zum Verschieben</span>
+              ${isAdmin() ? `<button class="btn btn-sm" onclick="openAddPlayerModal()">+ Spieler</button>` : ""}
+            </div>
+          </div>
+          <div class="player-grid" id="rosterGrid">
+            ${state.players.map(p => `
+              <div class="tile-item" data-drag-id="${p.id}" onclick="openPlayerProfileModal('${p.id}')">
+                <div class="avatar">
+                  ${p.photo ? `<img src="${p.photo}" alt="${escapeHTML(p.name)}" />` : getInitials(p.name)}
+                </div>
+                <div class="player-name">${escapeHTML(p.name)}</div>
+                <div class="badge-row">
+                  ${p.admin ? `<span class="mini-badge admin">🛡️ Admin</span>` : ""}
+                  ${p.edel ? `<span class="mini-badge edel">🏆 EDEL</span>` : `<span class="mini-badge">🎯 HHEDL</span>`}
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+
+      attachLongPressDrag(document.getElementById("rosterGrid"), "[data-drag-id]", (newOrder) => {
+        const map = new Map(state.players.map(p => [p.id, p]));
+        state.players = newOrder.map(id => map.get(id)).filter(Boolean);
+        persistState(true);
+        showToast("✅ Kader-Reihenfolge gespeichert");
+      });
+    }
+
+    window.openPlayerProfileModal = (playerId) => {
+      const p = state.players.find(x => x.id === playerId);
+      if (!p) return;
+      const canEdit = isAdmin() || getCurrentUser().id === p.id;
+      const isMainAdmin = p.id === "p1" || /Tino Schierstedt/i.test(p.name);
+
+      openModal(`👤 ${p.name}`, `
+        <div style="display:flex;flex-direction:column;align-items:center;margin-bottom:14px;">
+          <div class="avatar" style="width:84px;height:84px;font-size:26px;">
+            ${p.photo ? `<img src="${p.photo}" alt="${escapeHTML(p.name)}" />` : getInitials(p.name)}
+          </div>
+          ${canEdit ? `
+            <label class="btn btn-secondary btn-sm">
+              📷 Bild hochladen
+              <input type="file" accept="image/*" style="display:none;" onchange="uploadPlayerPhoto(event, '${p.id}')" />
+            </label>
+          ` : ""}
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Name</label>
+          <input class="input" id="profName" value="${escapeHTML(p.name)}" ${!canEdit ? "disabled" : ""} />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Rolle / Spitzname</label>
+          <input class="input" id="profRole" value="${escapeHTML(p.role || "Spieler")}" ${!canEdit ? "disabled" : ""} />
+        </div>
+        <div class="switch-row">
+          <div>
+            <strong>🏆 EDEL-Kader</strong>
+            <div style="font-size:12px;color:var(--muted);">Erhält Erinnerungen für EDEL-Spiele</div>
+          </div>
+          <input type="checkbox" id="profEdel" ${p.edel ? "checked" : ""} ${!canEdit ? "disabled" : ""} />
+        </div>
+        ${isAdmin() ? `
+          <div class="switch-row">
+            <div>
+              <strong>🛡️ Admin-Rechte vergeben</strong>
+              <div style="font-size:12px;color:var(--muted);">Darf Tabellen, Spiele, Über uns & PIN verwalten</div>
+            </div>
+            <input type="checkbox" id="profAdmin" ${p.admin ? "checked" : ""} ${isMainAdmin ? "disabled" : ""} />
+          </div>
+        ` : ""}
+        ${canEdit ? `
+          <div style="display:flex;gap:8px;margin-top:14px;">
+            <button class="btn" style="flex:1;" onclick="savePlayerProfile('${p.id}')">💾 Speichern</button>
+            ${isAdmin() && !isMainAdmin ? `<button class="btn btn-red btn-sm" onclick="removePlayer('${p.id}')">🗑️</button>` : ""}
+          </div>
+        ` : ""}
+      `);
+    };
+
+    window.uploadPlayerPhoto = async (ev, playerId) => {
+      const file = ev.target.files?.[0];
+      if (!file) return;
+      const p = state.players.find(x => x.id === playerId);
+      if (!p) return;
+      try {
+        p.photo = await compressImageFile(file, 300, 0.72);
+        await persistState();
+        openPlayerProfileModal(playerId);
+        showToast("📷 Spielerfoto gespeichert");
+      } catch (e) {
+        showToast("⚠️ Foto konnte nicht geladen werden");
+      }
+    };
+
+    window.savePlayerProfile = async (playerId) => {
+      const p = state.players.find(x => x.id === playerId);
+      if (!p) return;
+      const newName = document.getElementById("profName").value.trim();
+      if (newName) p.name = newName;
+      p.role = document.getElementById("profRole").value.trim();
+      p.edel = document.getElementById("profEdel").checked;
+      const adminBox = document.getElementById("profAdmin");
+      if (adminBox && isAdmin() && p.id !== "p1") {
+        p.admin = adminBox.checked;
+      }
+      closeModal();
+      await persistState();
+      showToast("✅ Profil gespeichert");
+    };
+
+    window.openAddPlayerModal = () => {
+      if (!isAdmin()) return;
+      openModal("➕ Neues Mitglied hinzufügen", `
+        <div class="form-group">
+          <label class="form-label">Name</label>
+          <input class="input" id="newPlayerName" placeholder="Vor- und Nachname" />
+        </div>
+        <div class="switch-row">
+          <strong>🏆 Auch im EDEL-Kader</strong>
+          <input type="checkbox" id="newPlayerEdel" />
+        </div>
+        <button class="btn" style="width:100%;margin-top:12px;" onclick="createNewPlayer()">💾 Hinzufügen</button>
+      `);
+    };
+
+    window.createNewPlayer = async () => {
+      const name = document.getElementById("newPlayerName").value.trim();
+      if (!name) return showToast("⚠️ Bitte Namen eingeben");
+      state.players.push({
+        id: "p_" + Date.now(),
+        name,
+        role: "Spieler",
+        admin: false,
+        edel: document.getElementById("newPlayerEdel").checked,
+        photo: "",
+        balance: 0
+      });
+      closeModal();
+      await persistState();
+      showToast(`✅ ${name} zum Kader hinzugefügt`);
+    };
+
+    window.removePlayer = async (id) => {
+      if (!isAdmin()) return;
+      state.players = state.players.filter(p => p.id !== id);
+      closeModal();
+      await persistState();
+      showToast("🗑️ Spieler entfernt");
+    };
+
+    // RENDER PROFI-TURNIER-MANAGER
+    function renderTournament() {
+      const sec = document.getElementById("sec-tournament");
+      const t = state.tournament;
+
+      if (!t) {
+        sec.innerHTML = `
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">🏆 Neues Turnier starten</h2>
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label">Turnier-System</label>
+                <select class="select" id="tSystem" onchange="toggleSwissOptions()">
+                  <option value="swiss">🇨🇭 Schweizer System</option>
+                  <option value="ko">⚔️ K.-o.-System</option>
+                  <option value="double_ko">🛡️ Doppel-K.-o.</option>
+                  <option value="round_robin">📊 Jeder gegen Jeden</option>
+                  <option value="groups_ko">🔥 Gruppenphase + K.-o.</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Team-Modus</label>
+                <select class="select" id="tTeamMode" onchange="toggleFixedPairsUI()">
+                  <option value="singles">🎯 Einzel (1 vs 1)</option>
+                  <option value="dyp">🎲 Doppel – Zufall (DYP)</option>
+                  <option value="fixed_doubles">🤝 Doppel – Feste Teams</option>
+                  <option value="monster_dyp">🔀 Monster-DYP</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label">Spielvariante</label>
+                <select class="select" id="tVariant">
+                  <option value="501 DO">501 Double Out</option>
+                  <option value="501 MO">501 Master Out</option>
+                  <option value="301 DO">301 Double Out</option>
+                  <option value="Cricket">Cricket</option>
+                  <option value="Elimination">Elimination</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Leg-Format & Boards</label>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                  <select class="select" id="tLegs">
+                    <option value="Best of 3">Best of 3</option>
+                    <option value="Best of 1">Best of 1</option>
+                    <option value="Best of 5">Best of 5</option>
+                    <option value="Best of 7">Best of 7</option>
+                    <option value="2 Legs">2 Legs (Remis)</option>
+                    <option value="4 Legs">4 Legs (Remis)</option>
+                  </select>
+                  <select class="select" id="tBoards">
+                    <option value="2">2 Boards</option>
+                    <option value="1">1 Board</option>
+                    <option value="3">3 Boards</option>
+                    <option value="4">4 Boards</option>
+                    <option value="6">6 Boards</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Schweizer System Profi-Einstellungen -->
+            <div id="swissSettingsBox" style="background:#0f172a;border:1px solid var(--border);border-radius:12px;padding:11px;margin-bottom:12px;">
+              <div style="font-size:12px;font-weight:700;color:var(--accent);margin-bottom:8px;">🇨🇭 Schweizer System – Einstellungen</div>
+              <div class="grid-2">
+                <div class="form-group">
+                  <label class="form-label">Rundenanzahl</label>
+                  <select class="select" id="tSwissRounds">
+                    <option value="auto">Automatisch (empfohlen)</option>
+                    <option value="3">3 Runden</option>
+                    <option value="4">4 Runden</option>
+                    <option value="5">5 Runden</option>
+                    <option value="6">6 Runden</option>
+                    <option value="7">7 Runden</option>
+                    <option value="8">8 Runden</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Paarungs-Logik</label>
+                  <select class="select" id="tSwissPairing">
+                    <option value="standard">Standard (ohne Rematch)</option>
+                    <option value="accelerated">Beschleunigt (Top vs. Mitte)</option>
+                    <option value="random_group">Zufall in Punktgruppe</option>
+                  </select>
+                </div>
+              </div>
+              <div class="grid-2">
+                <div class="form-group">
+                  <label class="form-label">Punktevergabe (Sieg / Remis / Niederl.)</label>
+                  <select class="select" id="tSwissPoints">
+                    <option value="2-1-0">2 / 1 / 0 Punkte</option>
+                    <option value="3-1-0">3 / 1 / 0 Punkte</option>
+                    <option value="1-0.5-0">1 / 0,5 / 0 Punkte</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Feinwertung (Tie-Breaker)</label>
+                  <select class="select" id="tSwissTie">
+                    <option value="buchholz">Buchholz + Leg-Diff.</option>
+                    <option value="legs">Leg-Differenz</option>
+                    <option value="h2h">Direkter Vergleich</option>
+                  </select>
+                </div>
+              </div>
+              <label style="display:flex;align-items:center;gap:8px;font-size:12px;">
+                <input type="checkbox" id="tSwissPlayoff" checked />
+                <span>Top-4 K.-o.-Playoff nach den Schweizer Runden</span>
+              </label>
+            </div>
+
+            <!-- Zusatzoptionen für K.-o. / Gruppen / Jeder gegen Jeden -->
+            <div id="extraSystemBox" style="display:none;background:#0f172a;border:1px solid var(--border);border-radius:12px;padding:11px;margin-bottom:12px;">
+              <label style="display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:6px;">
+                <input type="checkbox" id="tThirdPlace" checked />
+                <span>🥉 Spiel um Platz 3 ausspielen (bei K.-o.)</span>
+              </label>
+              <label style="display:flex;align-items:center;gap:8px;font-size:12px;">
+                <input type="checkbox" id="tDoubleLegRR" />
+                <span>🔁 Hin- & Rückrunde (bei Jeder gegen Jeden)</span>
+              </label>
+            </div>
+
+            <!-- Feste Doppel-Teams -->
+            <div id="fixedPairsBox" style="display:none;background:#0f172a;border:1px solid var(--border);border-radius:12px;padding:11px;margin-bottom:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <strong style="font-size:12px;color:var(--accent);">🤝 Feste Doppel-Paarungen</strong>
+                <button class="btn btn-secondary btn-sm" onclick="autoFillFixedPairs()">🎲 Rest zulosen</button>
+              </div>
+              <div id="fixedPairsList"></div>
+              <button class="btn btn-secondary btn-sm" onclick="addFixedPairRow()">+ Team-Paarung</button>
+            </div>
+
+            <div class="form-group">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <label class="form-label" style="margin:0;">Teilnehmer wählen (${selectedTournamentPlayers.length})</label>
+                <button class="btn btn-secondary btn-sm" onclick="toggleAllTournamentPlayers()">Alle / Keine</button>
+              </div>
+              <div class="chip-grid">
+                ${state.players.map(p => `
+                  <div class="player-chip ${selectedTournamentPlayers.includes(p.id) ? "selected" : ""}" onclick="toggleTournamentPlayer('${p.id}')">
+                    ${escapeHTML(p.name.split(" ")[0])}
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+
+            <button class="btn" style="width:100%;margin-top:6px;" onclick="startTournament()">🚀 Turnier starten</button>
+          </div>
+
+          ${(state.tournamentArchive && state.tournamentArchive.length) ? `
+            <div class="card">
+              <h3 class="card-title" style="margin-bottom:10px;">📜 Turnier-Archiv</h3>
+              ${state.tournamentArchive.map(a => `
+                <div class="pin-item">
+                  <div class="pin-head">
+                    <span>🏆 ${escapeHTML(a.title)}</span>
+                    <small>${escapeHTML(a.date)}</small>
+                  </div>
+                  <div style="font-size:12.5px;">Sieger: <strong>${escapeHTML(a.winner)}</strong> · ${escapeHTML(a.variant)}</div>
+                </div>
+              `).join("")}
+            </div>
+          ` : ""}
+        `;
+        renderFixedPairsRows();
+        return;
+      }
+
+      // Active Tournament View
+      const standings = computeTournamentStandings(t);
+      const currentRoundMatches = t.matches.filter(m => m.round === t.currentRound);
+      const allDoneInRound = currentRoundMatches.every(m => m.done);
+
+      sec.innerHTML = `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">🏆 ${escapeHTML(t.title)}</h2>
+              <div style="font-size:11px;color:var(--muted);">Runde ${t.currentRound} · ${escapeHTML(t.variant)} · ${escapeHTML(t.legsFormat)}</div>
+            </div>
+            <button class="btn btn-red btn-sm" onclick="finishAndArchiveTournament()">Beenden</button>
+          </div>
+
+          <div class="segmented cols-3">
+            <button class="seg-btn ${tournamentView === "matches" ? "active" : ""}" onclick="setTournamentView('matches')">🎯 Spiele</button>
+            <button class="seg-btn ${tournamentView === "table" ? "active" : ""}" onclick="setTournamentView('table')">📊 Tabelle</button>
+            <button class="seg-btn ${tournamentView === "highlights" ? "active" : ""}" onclick="setTournamentView('highlights')">🔥 180er</button>
+          </div>
+
+          ${tournamentView === "matches" ? `
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <strong style="font-size:13px;">Runde ${t.currentRound} (${currentRoundMatches.length} Spiele)</strong>
+              ${allDoneInRound ? `<button class="btn btn-green btn-sm" onclick="advanceTournamentRound()">➡️ Nächste Runde</button>` : ""}
+            </div>
+            ${currentRoundMatches.map(m => `
+              <div class="t-match">
+                <div class="t-match-top">
+                  <span>Board ${m.board || 1} · ${escapeHTML(m.stage || "Runde " + m.round)}</span>
+                  <button class="btn btn-secondary btn-sm" style="padding:2px 7px;" onclick="toggleMatchDone('${m.id}')">
+                    ${m.done ? "✅ Fertig" : "⏳ Läuft"}
+                  </button>
+                </div>
+                <div class="t-score-row">
+                  <div class="t-team">${escapeHTML(m.teamAName)}</div>
+                  <div class="t-controls">
+                    <button class="leg-btn" onclick="adjustMatchLeg('${m.id}', 'A', -1)">−</button>
+                    <button class="leg-btn" onclick="adjustMatchLeg('${m.id}', 'A', 1)">+</button>
+                    <div class="leg-score">${m.legsA} : ${m.legsB}</div>
+                    <button class="leg-btn" onclick="adjustMatchLeg('${m.id}', 'B', 1)">+</button>
+                    <button class="leg-btn" onclick="adjustMatchLeg('${m.id}', 'B', -1)">−</button>
+                  </div>
+                  <div class="t-team right">${escapeHTML(m.teamBName)}</div>
+                </div>
+              </div>
+            `).join("")}
+          ` : tournamentView === "table" ? `
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Spieler / Team</th>
+                    <th>Sp.</th>
+                    <th>Pkt.</th>
+                    <th>Legs</th>
+                    ${t.system === "swiss" ? `<th>BH</th>` : ""}
+                  </tr>
+                </thead>
+                <tbody>
+                  ${standings.map((s, idx) => `
+                    <tr>
+                      <td>${idx + 1}</td>
+                      <td><strong>${escapeHTML(s.name)}</strong></td>
+                      <td>${s.played}</td>
+                      <td><strong>${s.points}</strong></td>
+                      <td>${s.legsFor}:${s.legsAgainst}</td>
+                      ${t.system === "swiss" ? `<td>${s.buchholz}</td>` : ""}
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          ` : `
+            <div>
+              <p style="font-size:12px;color:var(--muted);margin-top:0;">180er & High-Finishes im laufenden Turnier festhalten:</p>
+              ${t.participantPlayers.map(pid => {
+                const pl = state.players.find(x => x.id === pid);
+                const hl = (t.highlights && t.highlights[pid]) || { max180: 0, hf: "" };
+                return `
+                  <div class="switch-row">
+                    <strong>${escapeHTML(pl ? pl.name : pid)}</strong>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <button class="btn btn-secondary btn-sm" onclick="addTournament180('${pid}')">🔥 180 (${hl.max180})</button>
+                      <button class="btn btn-secondary btn-sm" onclick="setTournamentHF('${pid}')">🎯 HF: ${escapeHTML(hl.hf || "-")}</button>
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    window.toggleSwissOptions = () => {
+      const sys = document.getElementById("tSystem")?.value;
+      const swissBox = document.getElementById("swissSettingsBox");
+      const extraBox = document.getElementById("extraSystemBox");
+      if (swissBox) swissBox.style.display = sys === "swiss" ? "block" : "none";
+      if (extraBox) extraBox.style.display = sys !== "swiss" ? "block" : "none";
+    };
+
+    window.toggleFixedPairsUI = () => {
+      const mode = document.getElementById("tTeamMode")?.value;
+      const box = document.getElementById("fixedPairsBox");
+      if (box) box.style.display = mode === "fixed_doubles" ? "block" : "none";
+      if (mode === "fixed_doubles" && fixedPairsDraft.length === 0) {
+        addFixedPairRow();
+      }
+    };
+
+    function renderFixedPairsRows() {
+      const box = document.getElementById("fixedPairsList");
+      if (!box) return;
+      const opts = state.players.map(p => `<option value="${p.id}">${escapeHTML(p.name)}</option>`).join("");
+      box.innerHTML = fixedPairsDraft.map((pair, idx) => `
+        <div class="fd-pair-grid">
+          <select class="select" onchange="updateFixedPair(${idx}, 0, this.value)">${opts}</select>
+          <select class="select" onchange="updateFixedPair(${idx}, 1, this.value)">${opts}</select>
+          <button class="btn btn-red btn-sm" onclick="removeFixedPairRow(${idx})">✕</button>
+        </div>
+      `).join("");
+      const selects = box.querySelectorAll("select");
+      fixedPairsDraft.forEach((pair, idx) => {
+        if (selects[idx * 2]) selects[idx * 2].value = pair[0];
+        if (selects[idx * 2 + 1]) selects[idx * 2 + 1].value = pair[1];
+      });
+    }
+
+    window.addFixedPairRow = () => {
+      const pA = state.players[0]?.id || "p1";
+      const pB = state.players[1]?.id || "p2";
+      fixedPairsDraft.push([pA, pB]);
+      renderFixedPairsRows();
+    };
+
+    window.updateFixedPair = (idx, pos, val) => {
+      if (fixedPairsDraft[idx]) fixedPairsDraft[idx][pos] = val;
+    };
+
+    window.removeFixedPairRow = (idx) => {
+      fixedPairsDraft.splice(idx, 1);
+      renderFixedPairsRows();
+    };
+
+    window.autoFillFixedPairs = () => {
+      const used = new Set(fixedPairsDraft.flat());
+      const free = selectedTournamentPlayers.filter(id => !used.has(id));
+      for (let i = 0; i + 1 < free.length; i += 2) {
+        fixedPairsDraft.push([free[i], free[i + 1]]);
+      }
+      renderFixedPairsRows();
+      showToast("🎲 Restliche Spieler zu Doppel-Teams gelost");
+    };
+
+    window.toggleTournamentPlayer = (id) => {
+      if (selectedTournamentPlayers.includes(id)) {
+        selectedTournamentPlayers = selectedTournamentPlayers.filter(x => x !== id);
+      } else {
+        selectedTournamentPlayers.push(id);
+      }
+      renderTournament();
+    };
+
+    window.toggleAllTournamentPlayers = () => {
+      if (selectedTournamentPlayers.length === state.players.length) {
+        selectedTournamentPlayers = [];
+      } else {
+        selectedTournamentPlayers = state.players.map(p => p.id);
+      }
+      renderTournament();
+    };
+
+    function shuffleArr(arr) {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    function nameOfPlayer(id) {
+      const p = state.players.find(x => x.id === id);
+      return p ? p.name.split(" ")[0] : id;
+    }
+
+    window.startTournament = async () => {
+      const system = document.getElementById("tSystem").value;
+      const teamMode = document.getElementById("tTeamMode").value;
+      const variant = document.getElementById("tVariant").value;
+      const legsFormat = document.getElementById("tLegs").value;
+      const boards = parseInt(document.getElementById("tBoards").value, 10) || 2;
+      const swissRoundsVal = document.getElementById("tSwissRounds")?.value || "auto";
+      const swissPairing = document.getElementById("tSwissPairing")?.value || "standard";
+      const swissPoints = document.getElementById("tSwissPoints")?.value || "2-1-0";
+      const swissTie = document.getElementById("tSwissTie")?.value || "buchholz";
+      const swissPlayoff = document.getElementById("tSwissPlayoff")?.checked ?? true;
+
+      if (selectedTournamentPlayers.length < 2) {
+        return showToast("⚠️ Bitte mindestens 2 Spieler auswählen");
+      }
+
+      let entities = [];
+      const shuffled = shuffleArr(selectedTournamentPlayers);
+
+      if (teamMode === "singles" || teamMode === "monster_dyp") {
+        entities = shuffled.map(pid => ({
+          id: pid,
+          name: nameOfPlayer(pid),
+          members: [pid]
+        }));
+      } else if (teamMode === "dyp") {
+        for (let i = 0; i < shuffled.length; i += 2) {
+          if (i + 1 < shuffled.length) {
+            entities.push({
+              id: `team_${i}`,
+              name: `${nameOfPlayer(shuffled[i])} & ${nameOfPlayer(shuffled[i + 1])}`,
+              members: [shuffled[i], shuffled[i + 1]]
+            });
+          } else {
+            entities.push({
+              id: `team_${i}`,
+              name: `${nameOfPlayer(shuffled[i])} (Solo)`,
+              members: [shuffled[i]]
+            });
+          }
+        }
+      } else if (teamMode === "fixed_doubles") {
+        if (!fixedPairsDraft.length) return showToast("⚠️ Bitte Doppel-Paarungen anlegen");
+        entities = fixedPairsDraft.map((pair, idx) => ({
+          id: `fpair_${idx}`,
+          name: `${nameOfPlayer(pair[0])} & ${nameOfPlayer(pair[1])}`,
+          members: pair
+        }));
+      }
+
+      const maxRounds = swissRoundsVal === "auto"
+        ? Math.max(3, Math.ceil(Math.log2(Math.max(2, entities.length))))
+        : parseInt(swissRoundsVal, 10);
+
+      const sysLabels = {
+        swiss: "Schweizer System",
+        ko: "K.-o.-Turnier",
+        double_ko: "Doppel-K.-o.",
+        round_robin: "Jeder gegen Jeden",
+        groups_ko: "Gruppen + K.-o."
+      };
+
+      const matches = generateRoundMatches(entities, 1, boards, teamMode, selectedTournamentPlayers);
+
+      state.tournament = {
+        title: `${sysLabels[system]} (${teamMode === "singles" ? "Einzel" : "Doppel"})`,
+        system,
+        teamMode,
+        variant,
+        legsFormat,
+        boards,
+        maxRounds,
+        swissPairing,
+        swissPoints,
+        swissTie,
+        swissPlayoff,
+        currentRound: 1,
+        entities,
+        participantPlayers: [...selectedTournamentPlayers],
+        matches,
+        highlights: {}
+      };
+
+      tournamentView = "matches";
+      await persistState();
+      showToast("🚀 Turnier gestartet!");
+    };
+
+    function generateRoundMatches(entities, roundNum, boards, teamMode, participantPlayers) {
+      const list = [];
+      if (teamMode === "monster_dyp") {
+        const pool = shuffleArr(participantPlayers);
+        const teams = [];
+        for (let i = 0; i + 1 < pool.length; i += 2) {
+          teams.push({
+            id: `mdyp_${roundNum}_${i}`,
+            name: `${nameOfPlayer(pool[i])} & ${nameOfPlayer(pool[i + 1])}`,
+            members: [pool[i], pool[i + 1]]
+          });
+        }
+        for (let i = 0; i + 1 < teams.length; i += 2) {
+          list.push({
+            id: `tm_${roundNum}_${i}`,
+            round: roundNum,
+            board: (list.length % boards) + 1,
+            stage: `Monster-DYP R${roundNum}`,
+            teamAId: teams[i].id,
+            teamAName: teams[i].name,
+            membersA: teams[i].members,
+            teamBId: teams[i + 1].id,
+            teamBName: teams[i + 1].name,
+            membersB: teams[i + 1].members,
+            legsA: 0,
+            legsB: 0,
+            done: false
+          });
+        }
+        return list;
+      }
+
+      for (let i = 0; i < entities.length; i += 2) {
+        if (i + 1 < entities.length) {
+          list.push({
+            id: `tm_${roundNum}_${i}`,
+            round: roundNum,
+            board: (list.length % boards) + 1,
+            stage: `Runde ${roundNum}`,
+            teamAId: entities[i].id,
+            teamAName: entities[i].name,
+            membersA: entities[i].members,
+            teamBId: entities[i + 1].id,
+            teamBName: entities[i + 1].name,
+            membersB: entities[i + 1].members,
+            legsA: 0,
+            legsB: 0,
+            done: false
+          });
+        } else {
+          list.push({
+            id: `tm_${roundNum}_bye`,
+            round: roundNum,
+            board: 1,
+            stage: `Freilos`,
+            teamAId: entities[i].id,
+            teamAName: entities[i].name,
+            membersA: entities[i].members,
+            teamBId: "BYE",
+            teamBName: "Freilos",
+            membersB: [],
+            legsA: 2,
+            legsB: 0,
+            done: true
+          });
+        }
+      }
+      return list;
+    }
+
+    function computeTournamentStandings(t) {
+      const [winPts, drawPts, lossPts] = (t.swissPoints || "2-1-0").split("-").map(Number);
+      const stats = new Map();
+
+      t.entities.forEach(e => {
+        stats.set(e.id, {
+          id: e.id,
+          name: e.name,
+          played: 0,
+          points: 0,
+          legsFor: 0,
+          legsAgainst: 0,
+          opponents: [],
+          buchholz: 0
+        });
+      });
+
+      t.matches.filter(m => m.done).forEach(m => {
+        if (t.teamMode === "monster_dyp") {
+          const applyPlayers = (ids, lf, la) => {
+            (ids || []).forEach(pid => {
+              const s = stats.get(pid);
+              if (!s) return;
+              s.played += 1;
+              s.legsFor += lf;
+              s.legsAgainst += la;
+              if (lf > la) s.points += winPts;
+              else if (lf === la) s.points += drawPts;
+              else s.points += lossPts;
+            });
+          };
+          applyPlayers(m.membersA, m.legsA, m.legsB);
+          applyPlayers(m.membersB, m.legsB, m.legsA);
+          return;
+        }
+
+        const a = stats.get(m.teamAId);
+        const b = stats.get(m.teamBId);
+        if (a) {
+          a.played += 1;
+          a.legsFor += m.legsA;
+          a.legsAgainst += m.legsB;
+          if (b) a.opponents.push(b.id);
+          if (m.legsA > m.legsB) a.points += winPts;
+          else if (m.legsA === m.legsB) a.points += drawPts;
+          else a.points += lossPts;
+        }
+        if (b) {
+          b.played += 1;
+          b.legsFor += m.legsB;
+          b.legsAgainst += m.legsA;
+          if (a) b.opponents.push(a.id);
+          if (m.legsB > m.legsA) b.points += winPts;
+          else if (m.legsB === m.legsA) b.points += drawPts;
+          else b.points += lossPts;
+        }
+      });
+
+      stats.forEach(s => {
+        s.buchholz = s.opponents.reduce((sum, oppId) => sum + (stats.get(oppId)?.points || 0), 0);
+      });
+
+      return Array.from(stats.values()).sort((a, b) => {
+        if (b.points !== a.points) return b.points - a.points;
+        if (t.swissTie === "buchholz" && b.buchholz !== a.buchholz) return b.buchholz - a.buchholz;
+        return (b.legsFor - b.legsAgainst) - (a.legsFor - a.legsAgainst);
+      });
+    }
+
+    window.setTournamentView = (v) => { tournamentView = v; renderTournament(); };
+
+    window.adjustMatchLeg = async (matchId, side, delta) => {
+      const m = state.tournament?.matches.find(x => x.id === matchId);
+      if (!m) return;
+      if (side === "A") m.legsA = Math.max(0, m.legsA + delta);
+      else m.legsB = Math.max(0, m.legsB + delta);
+      await persistState();
+    };
+
+    window.toggleMatchDone = async (matchId) => {
+      const m = state.tournament?.matches.find(x => x.id === matchId);
+      if (!m) return;
+      m.done = !m.done;
+      await persistState();
+    };
+
+    window.advanceTournamentRound = async () => {
+      const t = state.tournament;
+      if (!t) return;
+      const nextR = t.currentRound + 1;
+      const standings = computeTournamentStandings(t);
+      const orderedEntities = standings.map(s => t.entities.find(e => e.id === s.id)).filter(Boolean);
+      const newMatches = generateRoundMatches(orderedEntities, nextR, t.boards, t.teamMode, t.participantPlayers);
+      t.currentRound = nextR;
+      t.matches.push(...newMatches);
+      await persistState();
+      showToast(`🎯 Runde ${nextR} ausgelost!`);
+    };
+
+    window.addTournament180 = async (pid) => {
+      const t = state.tournament;
+      if (!t) return;
+      if (!t.highlights) t.highlights = {};
+      if (!t.highlights[pid]) t.highlights[pid] = { max180: 0, hf: "" };
+      t.highlights[pid].max180 += 1;
+      await persistState();
+      showToast("🔥 180er eingetragen!");
+    };
+
+    window.setTournamentHF = async (pid) => {
+      const t = state.tournament;
+      if (!t) return;
+      const val = prompt("High-Finish eintragen (z. B. 121):", t.highlights?.[pid]?.hf || "");
+      if (val === null) return;
+      if (!t.highlights) t.highlights = {};
+      if (!t.highlights[pid]) t.highlights[pid] = { max180: 0, hf: "" };
+      t.highlights[pid].hf = val.trim();
+      await persistState();
+    };
+
+    window.finishAndArchiveTournament = async () => {
+      const t = state.tournament;
+      if (!t) return;
+      const standings = computeTournamentStandings(t);
+      const winner = standings[0]?.name || "Los Dartos";
+      if (!Array.isArray(state.tournamentArchive)) state.tournamentArchive = [];
+      state.tournamentArchive.unshift({
+        title: t.title,
+        date: new Date().toLocaleDateString("de-DE"),
+        variant: t.variant,
+        winner
+      });
+      state.tournament = null;
+      await persistState();
+      showToast(`🏆 Turnier beendet! Sieger: ${winner}`);
+    };
+
+    // RENDER KASSE
+    function renderCash() {
+      const sec = document.getElementById("sec-cash");
+
+      if (!prefs.cashUnlocked) {
+        sec.innerHTML = `
+          <div class="card" style="text-align:center;padding:26px 16px;">
+            <div style="font-size:38px;margin-bottom:8px;">🔐</div>
+            <h2 class="card-title" style="justify-content:center;margin-bottom:6px;">Mannschaftskasse & Tresen</h2>
+            <p style="font-size:13px;color:var(--muted);margin-bottom:16px;">Bitte Tresen-PIN eingeben, um Buchungen vorzunehmen.</p>
+            <div style="max-width:220px;margin:0 auto 12px;">
+              <input type="password" inputmode="numeric" maxlength="8" class="input" id="cashPinInput" placeholder="••••" style="text-align:center;font-size:20px;letter-spacing:6px;" />
+            </div>
+            <button class="btn" onclick="unlockCash()">🔓 Entsperren</button>
+          </div>
+        `;
+        return;
+      }
+
+      const totalClubBalance = state.players.reduce((sum, p) => sum + (Number(p.balance) || 0), 0);
+
+      sec.innerHTML = `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">💶 Tresen & Mannschaftskasse</h2>
+              <div style="font-size:12px;color:var(--muted);">Gesamtguthaben Kader: <strong>${totalClubBalance.toFixed(2)} €</strong></div>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="lockCash()">🔒 Sperren</button>
+          </div>
+
+          <div class="segmented cols-3">
+            <button class="seg-btn ${cashSubTab === "players" ? "active" : ""}" onclick="setCashSubTab('players')">🍺 Buchen</button>
+            <button class="seg-btn ${cashSubTab === "log" ? "active" : ""}" onclick="setCashSubTab('log')">📜 Verlauf</button>
+            <button class="seg-btn ${cashSubTab === "settings" ? "active" : ""}" onclick="setCashSubTab('settings')">💾 Karte & PIN</button>
+          </div>
+
+          ${cashSubTab === "players" ? `
+            <div style="font-size:11px;color:var(--muted);margin-bottom:8px;">Tippe auf einen Spieler zum Buchen · Halten zum Sortieren</div>
+            <div class="player-grid" id="cashGrid">
+              ${state.players.map(p => {
+                const bal = Number(p.balance) || 0;
+                return `
+                  <div class="tile-item" data-drag-id="${p.id}" onclick="openCashBookingModal('${p.id}')">
+                    <div class="avatar">
+                      ${p.photo ? `<img src="${p.photo}" alt="${escapeHTML(p.name)}" />` : getInitials(p.name)}
+                    </div>
+                    <div class="player-name">${escapeHTML(p.name)}</div>
+                    <div class="balance-tag ${bal >= 0 ? "bal-pos" : "bal-neg"}">${bal.toFixed(2)} €</div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          ` : cashSubTab === "log" ? `
+            ${(state.transactions || []).length ? state.transactions.slice(0, 40).map(tr => `
+              <div class="pin-item">
+                <div class="pin-head">
+                  <span>${escapeHTML(tr.playerName)}</span>
+                  <small>${escapeHTML(tr.date)}</small>
+                </div>
+                <div style="display:flex;justify-content:space-between;font-size:13px;">
+                  <span>${escapeHTML(tr.label)}</span>
+                  <strong style="color:${tr.amount >= 0 ? "var(--green)" : "var(--red)"};">${tr.amount >= 0 ? "+" : ""}${tr.amount.toFixed(2)} €</strong>
+                </div>
+              </div>
+            `).join("") : `<p style="color:var(--muted);font-size:13px;">Noch keine Buchungen vorhanden.</p>`}
+          ` : `
+            <div>
+              <h3 style="font-size:14px;margin:0 0 8px;">🍺 Getränkekarte & Strafen</h3>
+              ${state.drinks.map((d, idx) => `
+                <div class="switch-row">
+                  <span>${escapeHTML(d.name)}</span>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <strong>${Number(d.price).toFixed(2)} €</strong>
+                    ${isAdmin() ? `<button class="btn btn-secondary btn-sm" onclick="editDrinkPrice(${idx})">✏️</button>` : ""}
+                  </div>
+                </div>
+              `).join("")}
+
+              ${isAdmin() ? `
+                <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+                  <h3 style="font-size:14px;margin:0 0 8px;color:var(--accent);">🔐 Tresen-PIN verwalten (nur Admins)</h3>
+                  <div style="display:flex;gap:8px;align-items:center;">
+                    <input class="input" id="adminCashPinEdit" value="${escapeHTML(state.cashPin || "1896")}" maxlength="8" />
+                    <button class="btn" onclick="saveAdminCashPin()">Speichern</button>
+                  </div>
+                </div>
+              ` : ""}
+            </div>
+          `}
+        </div>
+      `;
+
+      if (cashSubTab === "players") {
+        attachLongPressDrag(document.getElementById("cashGrid"), "[data-drag-id]", (newOrder) => {
+          const map = new Map(state.players.map(p => [p.id, p]));
+          state.players = newOrder.map(id => map.get(id)).filter(Boolean);
+          persistState(true);
+          showToast("✅ Kassen-Kacheln sortiert");
+        });
+      }
+    }
+
+    window.unlockCash = () => {
+      const inp = document.getElementById("cashPinInput")?.value.trim();
+      if (inp === String(state.cashPin || "1896")) {
+        prefs.cashUnlocked = true;
+        saveLocalPrefs();
+        renderCash();
+        showToast("🔓 Kasse entsperrt");
+      } else {
+        showToast("❌ Falsche PIN");
+      }
+    };
+
+    window.lockCash = () => {
+      prefs.cashUnlocked = false;
+      saveLocalPrefs();
+      renderCash();
+    };
+
+    window.setCashSubTab = (t) => { cashSubTab = t; renderCash(); };
+
+    window.openCashBookingModal = (playerId) => {
+      const p = state.players.find(x => x.id === playerId);
+      if (!p) return;
+      openModal(`🍺 Buchung für ${p.name}`, `
+        <p style="margin-top:0;font-size:13px;color:var(--muted);">Aktuelles Guthaben: <strong>${(Number(p.balance) || 0).toFixed(2)} €</strong></p>
+        <div class="grid-2" style="margin-bottom:12px;">
+          ${state.drinks.map(d => `
+            <button class="btn btn-secondary" style="justify-content:space-between;" onclick="bookCashItem('${p.id}', '${escapeHTML(d.name)}', ${-Math.abs(Number(d.price))})">
+              <span>${escapeHTML(d.name)}</span>
+              <strong>-${Number(d.price).toFixed(2)} €</strong>
+            </button>
+          `).join("")}
+        </div>
+        <div style="border-top:1px solid var(--border);padding-top:12px;">
+          <label class="form-label">Guthaben einzahlen (€)</label>
+          <div style="display:flex;gap:8px;">
+            <input type="number" step="0.5" class="input" id="depositAmount" placeholder="z. B. 10.00" />
+            <button class="btn btn-green" onclick="bookCashDeposit('${p.id}')">+ Einzahlen</button>
+          </div>
+        </div>
+      `);
+    };
+
+    window.bookCashItem = async (playerId, label, amount) => {
+      const p = state.players.find(x => x.id === playerId);
+      if (!p) return;
+      p.balance = Number(((Number(p.balance) || 0) + amount).toFixed(2));
+      if (!Array.isArray(state.transactions)) state.transactions = [];
+      state.transactions.unshift({
+        id: "tr_" + Date.now(),
+        playerName: p.name,
+        label,
+        amount,
+        date: new Date().toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })
+      });
+      closeModal();
+      await persistState();
+      showToast(`✅ ${label} für ${p.name.split(" ")[0]} gebucht`);
+    };
+
+    window.bookCashDeposit = async (playerId) => {
+      const val = parseFloat(document.getElementById("depositAmount")?.value || "0");
+      if (!val || val <= 0) return showToast("⚠️ Bitte gültigen Betrag eingeben");
+      await bookCashItem(playerId, "💶 Guthaben-Einzahlung", val);
+    };
+
+    window.editDrinkPrice = async (idx) => {
+      if (!isAdmin()) return;
+      const d = state.drinks[idx];
+      const next = prompt(`Neuer Preis für ${d.name} (€):`, d.price);
+      if (next === null) return;
+      const num = parseFloat(next.replace(",", "."));
+      if (!isNaN(num) && num >= 0) {
+        d.price = num;
+        await persistState();
+        showToast("✅ Preis aktualisiert");
+      }
+    };
+
+    window.saveAdminCashPin = async () => {
+      if (!isAdmin()) return;
+      const val = document.getElementById("adminCashPinEdit")?.value.trim();
+      if (!val || val.length < 4) return showToast("⚠️ PIN muss mindestens 4 Zeichen haben");
+      state.cashPin = val;
+      await persistState();
+      showToast("✅ Tresen-PIN geändert");
+    };
+
+    function renderHeader() {
+      const u = getCurrentUser();
+      const el = document.getElementById("currentUserName");
+      if (el) el.textContent = u.name.split(" ")[0];
+    }
+
+    function renderAll() {
+      renderHeader();
+      if (activeTab === "home") renderHome();
+      else if (activeTab === "schedule") renderSchedule();
+      else if (activeTab === "roster") renderRoster();
+      else if (activeTab === "tournament") renderTournament();
+      else if (activeTab === "cash") renderCash();
+    }
+
+    // Boot
+    renderAll();
+    initFirebase();
+    runExternalSync(false);
+    setInterval(() => runExternalSync(false), 15 * 60 * 1000);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        runExternalSync(false);
+      }
+    });
+  </script>
+
+  <script>
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch((err) => console.warn("SW:", err));
+      });
+    }
+  </script>
+</body>
+</html>
