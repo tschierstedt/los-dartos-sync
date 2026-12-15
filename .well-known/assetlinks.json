@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "de.losdartos.app",
+      "sha256_cert_fingerprints": [
+        "46:DC:E4:04:42:8D:20:4E:0A:E7:91:1A:51:44:54:66:67:FE:AF:F8:A4:1D:AA:C2:FF:3F:06:42:50:90:78:B3"
+      ]
+    }
+  }
+]
