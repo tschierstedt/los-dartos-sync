@@ -1,4 +1,4 @@
-const CACHE_NAME = 'los-dartos-v4';
+const CACHE_NAME = 'los-dartos-v5';
 const ASSETS = [
   './',
   './index.html',
