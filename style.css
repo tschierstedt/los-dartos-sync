@@ -622,6 +622,7 @@ input:focus, select:focus, textarea:focus {
 }
 
 .avatar {
+  position: relative;
   width: 38px;
   height: 38px;
   border-radius: 10px;
@@ -647,9 +648,13 @@ input:focus, select:focus, textarea:focus {
 }
 
 .avatar img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: center 20%;
+  display: block;
 }
 
 .chips-wrap {
@@ -1164,7 +1169,7 @@ table.data-table th.num {
   filter: drop-shadow(0 0 12px rgba(250, 204, 21, 0.45)) drop-shadow(0 12px 18px rgba(0, 0, 0, 0.65));
 }
 
-/* 6 wählbare Karten-Editionen (wie bei den echten Ultimate Darts Cards) */
+/* 6 wählbare Karten-Editionen */
 .ult-shield-wrap.theme-gold {
   --uc-border: linear-gradient(150deg, #fff7c2 0%, #e6b835 35%, #8a6412 68%, #ffe785 100%);
   --uc-bg: radial-gradient(circle at 75% 18%, rgba(250, 204, 21, 0.38) 0%, transparent 54%),
@@ -1259,19 +1264,21 @@ table.data-table th.num {
   z-index: 0;
 }
 
-/* Obere Sektion: Links Werte-Säule, rechts großes Portraitfoto */
+/* Obere Sektion als festes 2-Spalten-Grid (verhindert jegliches Verzerren) */
 .ult-top-stage {
   position: relative;
   z-index: 1;
-  display: flex;
+  display: grid;
+  grid-template-columns: 38% minmax(0, 1fr);
   align-items: stretch;
-  min-height: 112px;
+  gap: 2px;
+  height: 118px;
   margin-top: 2px;
 }
 
 .ult-left-rail {
-  width: 38%;
-  flex-shrink: 0;
+  width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1282,7 +1289,7 @@ table.data-table th.num {
 }
 
 .ult-rating-val {
-  font-size: 1.48rem;
+  font-size: 1.44rem;
   font-weight: 900;
   line-height: 0.95;
   letter-spacing: -0.03em;
@@ -1339,40 +1346,44 @@ table.data-table th.num {
   margin-top: 2px;
 }
 
-/* Portrait-Container rechts (schmilzt weich in den Hintergrund) */
+/* Portrait-Container rechts: unverzerrt per position:absolute + object-fit:cover */
 .ult-portrait-box {
   position: relative;
-  flex: 1;
-  min-height: 110px;
-  margin: -4px -4px -8px -8px;
+  width: 100%;
+  min-width: 0;
+  height: 118px;
+  margin: 0;
+  border-radius: 10px 10px 0 0;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
   overflow: hidden;
 }
 
 .ult-portrait-box img {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: 118px;
+  height: 100%;
+  max-width: none;
   object-fit: cover;
-  object-position: top center;
+  object-position: center 18%;
   display: block;
-  -webkit-mask-image: linear-gradient(to bottom, #000 66%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 66%, transparent 100%);
-  filter: contrast(1.04) saturate(1.06);
+  -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 70%, transparent 100%);
+  filter: contrast(1.04) saturate(1.05);
 }
 
 .ult-portrait-fallback {
-  width: 78px;
-  height: 78px;
-  margin-bottom: 14px;
+  width: 74px;
+  height: 74px;
   border-radius: 50%;
   background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.58));
   border: 1.5px solid var(--uc-accent-soft);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.55rem;
+  font-size: 1.5rem;
   font-weight: 900;
   color: var(--uc-accent);
   text-shadow: 0 3px 12px rgba(0, 0, 0, 0.8);
@@ -1414,7 +1425,7 @@ table.data-table th.num {
   min-height: 12px;
 }
 
-/* Klassische 2-Spalten-Stats mit Mittellinie (FUT / Ultimate Darts Stil) */
+/* Klassische 2-Spalten-Stats mit Mittellinie */
 .ult-stats-split {
   position: relative;
   z-index: 2;
@@ -1511,7 +1522,7 @@ table.data-table th.num {
 }
 
 .ult-shield-wrap.is-hero .ult-top-stage {
-  min-height: 165px;
+  height: 176px;
 }
 
 .ult-shield-wrap.is-hero .ult-rating-val {
@@ -1533,12 +1544,7 @@ table.data-table th.num {
 }
 
 .ult-shield-wrap.is-hero .ult-portrait-box {
-  min-height: 162px;
-  margin: -6px -4px -10px -8px;
-}
-
-.ult-shield-wrap.is-hero .ult-portrait-box img {
-  height: 174px;
+  height: 176px;
 }
 
 .ult-shield-wrap.is-hero .ult-portrait-fallback {
