@@ -6,6 +6,7 @@
    Schritt 3: Offizielles Ankündigungsfenster (Home) + Pro Ultimate Darts Cards
    Schritt 4: Kasse – Getränke-Monatsabrechnung mit 24er-Kisten-Umrechnung
    Schritt 5: OneSignal Web-Push Integration (SDK v16 + Spieler-Tags)
+   Schritt 6: Vergangene Spiele einklappbar + Direkte Abstimmung/Details auf Home
    ============================================================================ */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -229,6 +230,13 @@ function formatCrateBreakdown(qty, crateSize = 24) {
   return `0 Kisten + ${rest} Fl.`;
 }
 
+function isPastEvent(ev) {
+  if (!ev) return false;
+  const hasScore = Boolean(String(ev.score || '').trim());
+  const isBeforeToday = Boolean(ev.date && ev.date < offsetISO(0));
+  return hasScore || isBeforeToday;
+}
+
 /* ============================================================================
    LADEBILDSCHIRM-STEUERUNG
    ============================================================================ */
@@ -440,6 +448,7 @@ const ui = {
   currentUser: null,
   scheduleSubView: 'schedule',
   leagueFilter: 'all',
+  pastEventsExpanded: false,
   expandedEvents: {},
   tourneyName: 'Vereinsturnier',
   tourneyCategory: 'single',
@@ -1843,9 +1852,8 @@ function renderHome() {
 
   const container = document.getElementById('home-cards-container');
   container.innerHTML = '';
-  const today = offsetISO(0);
   const upcoming = appState.events
-    .filter(e => e.date >= today && !e.score)
+    .filter(e => !isPastEvent(e))
     .sort((a, b) => a.date.localeCompare(b.date))
     .slice(0, 3);
 
@@ -1858,12 +1866,12 @@ function renderHome() {
     if (cardKey === 'games') {
       cardEl.innerHTML = `
         <h2 class="card-title">
-          <span>📅 Nächste Spiele</span>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="switchView('spielplan')">Alle Spiele →</button>
+          <span>📅 Nächste Spiele &amp; Abstimmung</span>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="switchView('spielplan')">Spielplan →</button>
         </h2>
         ${upcoming.length === 0
           ? '<div style="font-size:0.84rem; color:var(--text-muted);">Keine anstehenden Spiele eingetragen. Tippe oben auf 🔄 zum Aktualisieren.</div>'
-          : upcoming.map(ev => renderEventCardHtml(ev, false)).join('')}
+          : upcoming.map(ev => renderEventCardHtml(ev, true)).join('')}
       `;
     } else if (cardKey === 'pinboard') {
       cardEl.innerHTML = `
@@ -2027,6 +2035,11 @@ function setLeagueFilter(lg) {
   renderSpielplan();
 }
 
+function togglePastEventsDrawer() {
+  ui.pastEventsExpanded = !ui.pastEventsExpanded;
+  renderSpielplan();
+}
+
 function castVote(eventId, status) {
   if (!ui.currentUser) {
     openUserSelectionModal();
@@ -2056,19 +2069,21 @@ function addEventComment(eventId) {
     openUserSelectionModal();
     return;
   }
-  const inp = document.getElementById('ev-comm-' + eventId);
+  const activeEl = document.activeElement;
+  const activeId = activeEl && activeEl.id ? activeEl.id : '';
+  const inp = activeId.startsWith('ev-comm-') ? activeEl : document.getElementById('ev-comm-' + eventId);
   const text = (inp?.value || '').trim();
   if (!text) return;
   const ev = appState.events.find(e => e.id === eventId);
   if (!ev) return;
   if (!Array.isArray(ev.comments)) ev.comments = [];
   ev.comments.push({ author: ui.currentUser, text });
-  inp.value = '';
+  if (inp) inp.value = '';
   persistState();
   renderActiveView();
 }
 
-function renderEventCardHtml(ev, allowExpand = true) {
+function renderEventCardHtml(ev, allowExpand = true, prefix = 'ev') {
   const votes = ev.votes || {};
   const yesList = Object.entries(votes).filter(([, v]) => v === 'yes').map(([k]) => k);
   const maybeList = Object.entries(votes).filter(([, v]) => v === 'maybe').map(([k]) => k);
@@ -2076,6 +2091,7 @@ function renderEventCardHtml(ev, allowExpand = true) {
   const myVote = ui.currentUser ? (votes[ui.currentUser] || '') : '';
   const expanded = Boolean(ui.expandedEvents[ev.id]);
   const admin = isCurrentUserAdmin();
+  const commInputId = `ev-comm-${prefix}-${ev.id}`;
 
   return `
     <div class="event-card">
@@ -2115,7 +2131,7 @@ function renderEventCardHtml(ev, allowExpand = true) {
             <div style="margin-bottom:8px;"><strong style="color:#fca5a5;">Raus:</strong> ${noList.length ? esc(noList.join(', ')) : '–'}</div>
             ${(ev.comments || []).map(c => `<div style="margin-bottom:4px;"><strong>${esc(c.author)}:</strong> ${esc(c.text)}</div>`).join('')}
             <div style="display:flex; gap:6px; margin-top:6px;">
-              <input type="text" id="ev-comm-${ev.id}" placeholder="Kommentar (z. B. Fahrgemeinschaft)..." onkeydown="if(event.key==='Enter') addEventComment('${ev.id}')" />
+              <input type="text" id="${commInputId}" placeholder="Kommentar (z. B. Fahrgemeinschaft)..." onkeydown="if(event.key==='Enter') addEventComment('${ev.id}')" />
               <button type="button" class="btn btn-green btn-sm" onclick="addEventComment('${ev.id}')">+</button>
             </div>
           </div>
@@ -2142,13 +2158,39 @@ function renderSpielplan() {
   const body = document.getElementById('spielplan-body');
 
   if (ui.scheduleSubView === 'schedule') {
-    const filtered = appState.events
-      .filter(e => ui.leagueFilter === 'all' || e.league === ui.leagueFilter)
-      .sort((a, b) => a.date.localeCompare(b.date));
+    const filtered = appState.events.filter(e => ui.leagueFilter === 'all' || e.league === ui.leagueFilter);
+    const upcoming = filtered.filter(e => !isPastEvent(e)).sort((a, b) => a.date.localeCompare(b.date));
+    const past = filtered.filter(e => isPastEvent(e)).sort((a, b) => b.date.localeCompare(a.date));
 
-    body.innerHTML = filtered.length === 0
-      ? `<div class="card" style="text-align:center; color:var(--text-muted);">Keine Spiele in dieser Auswahl vorhanden.</div>`
-      : filtered.map(ev => renderEventCardHtml(ev, true)).join('');
+    let html = `
+      <div class="card">
+        <h2 class="card-title"><span>🎯 Anstehende Spiele &amp; Abstimmung (${upcoming.length})</span></h2>
+        ${upcoming.length === 0
+          ? '<div style="font-size:0.84rem; color:var(--text-muted);">Aktuell keine anstehenden Spiele in dieser Auswahl.</div>'
+          : upcoming.map(ev => renderEventCardHtml(ev, true, 'sp-up')).join('')}
+      </div>
+    `;
+
+    if (past.length > 0) {
+      html += `
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div>
+              <h2 class="card-title" style="margin:0;"><span>📜 Vergangene Spiele (${past.length})</span></h2>
+              <div style="font-size:0.74rem; color:var(--text-muted);">Abgeschlossene Partien &amp; Ergebnisse zum Nachschlagen</div>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="togglePastEventsDrawer()">
+              ${ui.pastEventsExpanded ? '▲ Einklappen' : `▼ Ausklappen (${past.length})`}
+            </button>
+          </div>
+          ${ui.pastEventsExpanded
+            ? `<div style="margin-top:12px;">${past.map(ev => renderEventCardHtml(ev, true, 'sp-past')).join('')}</div>`
+            : ''}
+        </div>
+      `;
+    }
+
+    body.innerHTML = html;
   } else {
     let html = '';
 
@@ -3494,7 +3536,7 @@ Object.assign(window, turnierModule, {
   openChangeOwnPinModal, confirmChangeOwnPin, resetPlayerPinByAdmin, logoutCurrentUser,
   openAnnouncementModal, saveAnnouncement, hideAnnouncement, markAnnouncementRead,
   addPinboardPost, deletePinboardPost, openEditAboutModal, saveAboutText, uploadAboutPhoto, deleteAboutPhoto,
-  setScheduleSubView, setLeagueFilter, castVote, toggleEventExpand, addEventComment,
+  setScheduleSubView, setLeagueFilter, togglePastEventsDrawer, castVote, toggleEventExpand, addEventComment,
   saveSyncUrl, openEditEventModal, saveEventModal, deleteEvent,
   openPlayerProfileModal, openPlayerEditModal, selectEditCardTheme, uploadPlayerPhoto, removePlayerPhoto, savePlayerProfile,
   openAddPlayerModal, confirmAddKaderPlayer, deletePlayerFromKader,
