@@ -5,6 +5,7 @@
    Schritt 2: Persönlicher 4-stelliger PIN-Login & Profilschutz im Kader
    Schritt 3: Offizielles Ankündigungsfenster (Home) + Pro Ultimate Darts Cards
    Schritt 4: Kasse – Getränke-Monatsabrechnung mit 24er-Kisten-Umrechnung
+   Fix v16:   Kader-Karten als <div> statt <button> für 100% gleiche Breite
    ============================================================================ */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -1446,6 +1447,9 @@ function attachLongPressReorder(el, contextType, index) {
     });
 
     if (fromIndex !== overIndex && overIndex >= 0) {
+      el.dataset.justDragged = '1';
+      setTimeout(() => { delete el.dataset.justDragged; }, 250);
+
       if (type === 'home') {
         const arr = appState.homeCardOrder;
         const [moved] = arr.splice(fromIndex, 1);
@@ -2188,7 +2192,7 @@ function buildUltimateShieldInnerHtml(p, isHero = false) {
     : (p.role && p.role !== 'Spieler' ? esc(p.role) : 'TSV Sparrieshoop');
 
   const crestSvg = `
-    <svg width="${isHero ? '19' : '13'}" height="${isHero ? '19' : '13'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="color:var(--uc-accent);">
+    <svg width="${isHero ? '19' : '12'}" height="${isHero ? '19' : '12'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="color:var(--uc-accent);">
       <circle cx="12" cy="12" r="9"></circle>
       <circle cx="12" cy="12" r="5"></circle>
       <circle cx="12" cy="12" r="1.6" fill="currentColor"></circle>
@@ -2285,12 +2289,22 @@ function renderKader() {
 
   appState.players.forEach((p, idx) => {
     const isMe = ui.currentUser === p.name;
-    const card = document.createElement('button');
-    card.type = 'button';
+    const card = document.createElement('div');
+    card.setAttribute('role', 'button');
+    card.tabIndex = 0;
     card.className = `ult-shield-wrap ${getCardThemeClass(p)} ${isMe ? 'is-me' : ''}`.trim();
     card.dataset.reorderType = 'kader';
     card.dataset.reorderIdx = String(idx);
-    card.onclick = () => openPlayerProfileModal(p.id);
+    card.onclick = () => {
+      if (card.dataset.justDragged === '1') return;
+      openPlayerProfileModal(p.id);
+    };
+    card.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openPlayerProfileModal(p.id);
+      }
+    };
     card.innerHTML = buildUltimateShieldInnerHtml(p, false);
 
     if (admin) {
@@ -2770,7 +2784,6 @@ async function copyKasseMonthlyList() {
     }
   } catch (e) {}
 
-  // Fallback-Modal zum manuellen Kopieren
   openModal(`
     <h3 style="margin:0 0 8px;">📋 Monatsliste kopieren</h3>
     <textarea rows="10" readonly onclick="this.select()">${esc(text)}</textarea>
@@ -2998,7 +3011,10 @@ function renderKasse() {
       tile.className = `player-tile ${att.isGuest ? 'guest-tile' : 'home-tile'} ${att.paid ? 'paid-tile' : ''}`;
       tile.dataset.reorderType = 'kasse';
       tile.dataset.reorderIdx = String(idx);
-      tile.onclick = () => openKasseBookingModal(att.id);
+      tile.onclick = () => {
+        if (tile.dataset.justDragged === '1') return;
+        openKasseBookingModal(att.id);
+      };
 
       tile.innerHTML = `
         <div style="display:flex; align-items:center; gap:8px;">
