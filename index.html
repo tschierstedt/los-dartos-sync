@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Los Dartos – Vereins-App | TSV Sparrieshoop</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=14" />
 </head>
 <body>
   <!-- ======================================================================
@@ -116,9 +116,9 @@
             <button type="button" id="btn-add-player-admin" class="btn btn-gold btn-sm hidden" onclick="openAddPlayerModal()">+ Spieler</button>
           </h2>
           <p style="font-size:0.78rem; color:var(--text-muted); margin:0 0 12px;">
-            Tippe auf einen Spieler für Profil &amp; Foto. Kachel kurz gedrückt halten zum Verschieben.
+            Tippe auf eine Karte für Spieler-Infos &amp; Bearbeitung.
           </p>
-          <div id="kader-grid" class="player-grid"></div>
+          <div id="kader-grid" class="ultimate-grid"></div>
         </div>
       </section>
 
@@ -300,6 +300,6 @@
   <div id="toast">Gespeichert</div>
 
   <!-- Haupt-Logik (lädt turnier.js automatisch als Modul nach) -->
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=15"></script>
 </body>
 </html>
