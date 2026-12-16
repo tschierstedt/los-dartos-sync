@@ -571,13 +571,13 @@ input:focus, select:focus, textarea:focus {
    ======================================================================== */
 .player-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: calc(50% - 4.5px) calc(50% - 4.5px);
   gap: 9px;
 }
 
 @media (min-width: 620px) {
   .player-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(3, calc((100% - 18px) / 3));
   }
 }
 
@@ -593,6 +593,7 @@ input:focus, select:focus, textarea:focus {
   flex-direction: column;
   justify-content: space-between;
   gap: 8px;
+  width: 100%;
   min-width: 0;
   font-family: inherit;
   user-select: none;
@@ -1122,23 +1123,24 @@ table.data-table th.num {
 }
 
 /* ========================================================================
-   11. PRO ULTIMATE DARTS CARDS (EXAKT GLEICHE GRÖSSE + UNVERZERRTE FOTOS)
+   11. PRO ULTIMATE DARTS CARDS (EXAKT GLEICHE GRÖSSE & BILDGRÖSSE)
    ======================================================================== */
 .ultimate-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: calc(50% - 5px) calc(50% - 5px);
   gap: 10px;
+  width: 100%;
   align-items: stretch;
 }
 
 @media (min-width: 640px) {
   .ultimate-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(3, calc((100% - 28px) / 3));
     gap: 14px;
   }
 }
 
-/* Äußerer Schild-Rahmen: feste Breite/Höhe je Zelle */
+/* Äußerer Schild-Rahmen: feste Breite & Höhe für 100% einheitliches Raster */
 .ult-shield-wrap {
   --uc-border: linear-gradient(155deg, #fde047 0%, #b8860b 32%, #22c55e 66%, #fef08a 100%);
   --uc-bg: radial-gradient(circle at 75% 18%, rgba(34, 197, 94, 0.42) 0%, transparent 52%),
@@ -1151,8 +1153,9 @@ table.data-table th.num {
   position: relative;
   display: flex;
   width: 100%;
+  max-width: 100%;
   min-width: 0;
-  height: 100%;
+  height: 250px;
   padding: 0;
   border: none;
   background: transparent;
@@ -1228,7 +1231,9 @@ table.data-table th.num {
   display: flex;
   flex: 1;
   width: 100%;
+  max-width: 100%;
   min-width: 0;
+  height: 100%;
   padding: 2.5px;
   background: var(--uc-border);
   clip-path: polygon(
@@ -1242,14 +1247,16 @@ table.data-table th.num {
   position: relative;
   flex: 1;
   width: 100%;
+  max-width: 100%;
   min-width: 0;
+  height: 100%;
   background: var(--uc-bg);
   clip-path: polygon(
     9% 2.5%, 22% 0%, 78% 0%, 91% 2.5%, 100% 7.5%,
     100% 84%, 85% 93%, 50% 100%, 15% 93%, 0% 84%,
     0% 7.5%
   );
-  padding: 10px 8px 16px;
+  padding: 10px 7px 14px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -1273,34 +1280,35 @@ table.data-table th.num {
   z-index: 0;
 }
 
-/* Obere Sektion: festes 2-Spalten-Grid & feste Höhe für identische Kartengröße */
+/* Obere Sektion: feste linke Spalte (54px) + identische Portraitbox rechts */
 .ult-top-stage {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: 39% minmax(0, 1fr);
+  grid-template-columns: 54px minmax(0, 1fr);
   align-items: center;
-  gap: 4px;
-  height: 122px;
+  gap: 5px;
+  height: 116px;
   margin-top: 2px;
   margin-bottom: 4px;
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .ult-left-rail {
-  width: 100%;
+  width: 54px;
   min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 2px;
+  padding: 0;
   gap: 2px;
   z-index: 2;
 }
 
 .ult-rating-val {
-  font-size: 1.38rem;
+  font-size: 1.24rem;
   font-weight: 900;
   line-height: 0.95;
   letter-spacing: -0.03em;
@@ -1309,9 +1317,9 @@ table.data-table th.num {
 }
 
 .ult-rating-lbl {
-  font-size: 0.54rem;
+  font-size: 0.5rem;
   font-weight: 900;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.85);
 }
@@ -1320,14 +1328,14 @@ table.data-table th.num {
   width: 24px;
   height: 1px;
   background: linear-gradient(90deg, transparent, var(--uc-accent-soft), transparent);
-  margin: 2px 0;
+  margin: 1px 0;
 }
 
 .ult-liga-chip {
-  font-size: 0.54rem;
+  font-size: 0.52rem;
   font-weight: 900;
-  letter-spacing: 0.05em;
-  padding: 1.5px 5px;
+  letter-spacing: 0.04em;
+  padding: 1px 4px;
   border-radius: 4px;
   background: rgba(0, 0, 0, 0.52);
   border: 1px solid var(--uc-accent-soft);
@@ -1336,39 +1344,39 @@ table.data-table th.num {
 }
 
 .ult-crest-mini {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.48);
   border: 1px solid var(--uc-accent-soft);
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-top: 2px;
+  margin-top: 1px;
 }
 
 .ult-me-star {
-  font-size: 0.52rem;
+  font-size: 0.48rem;
   font-weight: 900;
   background: var(--gold-bright);
   color: #141002;
-  padding: 1px 5px;
+  padding: 1px 4px;
   border-radius: 999px;
-  margin-top: 2px;
+  margin-top: 1px;
 }
 
-/* Portrait-Container rechts: 100% unverzerrt mit abgerundetem Verlauf */
+/* Portrait-Container rechts: auf JEDER Karte exakt identische Breite & Höhe */
 .ult-portrait-box {
   position: relative;
   width: 100%;
   min-width: 0;
-  height: 114px;
+  height: 110px;
   margin: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: 10px;
 }
 
 .ult-portrait-box img {
@@ -1378,8 +1386,8 @@ table.data-table th.num {
   height: 100%;
   max-width: none;
   object-fit: cover;
-  object-position: center 18%;
-  border-radius: 12px;
+  object-position: center 20%;
+  border-radius: 10px;
   display: block;
   -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
@@ -1387,15 +1395,15 @@ table.data-table th.num {
 }
 
 .ult-portrait-fallback {
-  width: 72px;
-  height: 72px;
+  width: 68px;
+  height: 68px;
   border-radius: 50%;
   background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.58));
   border: 1.5px solid var(--uc-accent-soft);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.45rem;
+  font-size: 1.38rem;
   font-weight: 900;
   color: var(--uc-accent);
   text-shadow: 0 3px 12px rgba(0, 0, 0, 0.8);
@@ -1407,17 +1415,18 @@ table.data-table th.num {
   z-index: 2;
   text-align: center;
   padding: 5px 4px 4px;
-  margin: 0 -2px 6px;
+  margin: 0 -2px 5px;
   background: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.58) 18%, rgba(0, 0, 0, 0.58) 82%, transparent 100%);
   border-top: 1px solid var(--uc-accent-soft);
   border-bottom: 1px solid var(--uc-accent-soft);
+  flex-shrink: 0;
 }
 
 .ult-player-name {
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 900;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   color: #ffffff;
   line-height: 1.1;
   white-space: nowrap;
@@ -1427,7 +1436,7 @@ table.data-table th.num {
 }
 
 .ult-player-nick {
-  font-size: 0.62rem;
+  font-size: 0.6rem;
   font-weight: 800;
   color: var(--uc-accent);
   white-space: nowrap;
@@ -1445,7 +1454,7 @@ table.data-table th.num {
   grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr);
   align-items: center;
   gap: 5px;
-  padding: 2px 4px 4px;
+  padding: 2px 4px 2px;
 }
 
 .ult-stats-col {
@@ -1458,7 +1467,7 @@ table.data-table th.num {
 .ult-stats-divider {
   width: 1px;
   height: 100%;
-  min-height: 36px;
+  min-height: 32px;
   background: linear-gradient(to bottom, transparent, var(--uc-accent-soft), transparent);
 }
 
@@ -1466,8 +1475,8 @@ table.data-table th.num {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 3px;
-  font-size: 0.72rem;
+  gap: 2px;
+  font-size: 0.68rem;
   line-height: 1.15;
 }
 
@@ -1477,15 +1486,15 @@ table.data-table th.num {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 62%;
+  max-width: 60%;
 }
 
 .ult-stat-key {
-  font-size: 0.56rem;
+  font-size: 0.54rem;
   font-weight: 800;
   color: rgba(255, 255, 255, 0.75);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   flex-shrink: 0;
 }
 
@@ -1494,12 +1503,12 @@ table.data-table th.num {
   position: relative;
   z-index: 2;
   margin-top: auto;
-  padding-top: 6px;
+  padding-top: 4px;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  font-size: 0.55rem;
+  font-size: 0.54rem;
   font-weight: 900;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -1529,23 +1538,31 @@ table.data-table th.num {
 
 .ult-shield-wrap.is-hero .ult-shield-border {
   padding: 3.5px;
+  height: auto;
 }
 
 .ult-shield-wrap.is-hero .ult-shield-inner {
   padding: 16px 14px 24px;
+  height: auto;
 }
 
 .ult-shield-wrap.is-hero .ult-top-stage {
+  grid-template-columns: 92px minmax(0, 1fr);
   height: 178px;
   gap: 8px;
 }
 
+.ult-shield-wrap.is-hero .ult-left-rail {
+  width: 92px;
+  gap: 4px;
+}
+
 .ult-shield-wrap.is-hero .ult-rating-val {
-  font-size: 2.3rem;
+  font-size: 2.25rem;
 }
 
 .ult-shield-wrap.is-hero .ult-rating-lbl {
-  font-size: 0.68rem;
+  font-size: 0.66rem;
 }
 
 .ult-shield-wrap.is-hero .ult-liga-chip {
@@ -1556,6 +1573,11 @@ table.data-table th.num {
 .ult-shield-wrap.is-hero .ult-crest-mini {
   width: 34px;
   height: 34px;
+}
+
+.ult-shield-wrap.is-hero .ult-me-star {
+  font-size: 0.62rem;
+  padding: 2px 7px;
 }
 
 .ult-shield-wrap.is-hero .ult-portrait-box {
