@@ -7,7 +7,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Los Dartos – Vereins-App | TSV Sparrieshoop</title>
+  <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="style.css?v=16" />
+  <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
 </head>
 <body>
   <!-- ======================================================================
@@ -55,7 +57,7 @@
           <button type="button" class="icon-pill-btn" onclick="manualSyncNow()" title="Spielplan & Tabellen aktualisieren">
             <span id="headerSyncIcon">🔄</span>
           </button>
-          <button type="button" class="icon-pill-btn" onclick="openNotificationModal()" title="Benachrichtigungen & Erinnerung">
+          <button type="button" class="icon-pill-btn" onclick="openNotificationModal()" title="Benachrichtigungen & Push">
             <span>🔔</span>
             <span id="headerNotifDot" class="notif-dot hidden"></span>
           </button>
@@ -300,6 +302,6 @@
   <div id="toast">Gespeichert</div>
 
   <!-- Haupt-Logik (lädt turnier.js automatisch als Modul nach) -->
-  <script type="module" src="app.js?v=16"></script>
+  <script type="module" src="app.js?v=17"></script>
 </body>
 </html>
