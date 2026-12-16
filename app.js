@@ -4,6 +4,7 @@
               + Ausgelagerte Foto-Speicherung gegen das 1-MB-Firebase-Limit
    Schritt 2: Persönlicher 4-stelliger PIN-Login & Profilschutz im Kader
    Schritt 3: Offizielles Ankündigungsfenster (Home) + Pro Ultimate Darts Cards
+   Schritt 4: Kasse – Getränke-Monatsabrechnung mit 24er-Kisten-Umrechnung
    ============================================================================ */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -87,20 +88,21 @@ const DEFAULT_PLAYERS = [
 ];
 
 const DEFAULT_DRINKS = [
-  { id: 'd-krombacher', name: 'Krombacher 0,33l', category: 'Biere', price: 2.00 },
-  { id: 'd-astra-urtyp', name: 'Astra Urtyp 0,33l', category: 'Biere', price: 2.00 },
-  { id: 'd-astra-rotlicht', name: 'Astra Rotlicht 0,33l', category: 'Biere', price: 2.00 },
-  { id: 'd-astra-rakete', name: 'Astra Rakete 0,33l', category: 'Biere', price: 2.00 },
-  { id: 'd-weizen', name: 'Hefeweizen 0,5l', category: 'Biere', price: 3.50 },
-  { id: 'd-colakorn', name: 'Cola-Korn', category: 'Longdrinks', price: 3.50 },
-  { id: 'd-bacardi', name: 'Cola-Bacardi', category: 'Longdrinks', price: 4.00 },
-  { id: 'd-havana', name: 'Cola-Havana', category: 'Longdrinks', price: 4.00 },
-  { id: 'd-jaeger', name: 'Jägermeister', category: 'Shots', price: 2.00 },
-  { id: 'd-ouzo', name: 'Ouzo', category: 'Shots', price: 2.00 },
-  { id: 'd-oldesloer', name: 'Oldesloer Korn / Weizen', category: 'Shots', price: 2.00 },
-  { id: 'd-mexikaner', name: 'Mexikaner (alkoholfrei)', category: 'Shots', price: 2.00 },
-  { id: 'd-lakritz', name: 'Lakritzlikör', category: 'Shots', price: 2.00 },
-  { id: 'd-softdrinks', name: 'Cola / Fanta / Sprite / Wasser', category: 'Alkoholfrei', price: 2.00 }
+  { id: 'd-krombacher', name: 'Krombacher 0,33l', category: 'Biere', price: 2.00, crateSize: 24 },
+  { id: 'd-krombacher-af', name: 'Krombacher Alkoholfrei 0,33l', category: 'Biere', price: 2.00, crateSize: 24 },
+  { id: 'd-astra-urtyp', name: 'Astra Urtyp 0,33l', category: 'Biere', price: 2.00, crateSize: 24 },
+  { id: 'd-astra-rotlicht', name: 'Astra Rotlicht 0,33l', category: 'Biere', price: 2.00, crateSize: 24 },
+  { id: 'd-astra-rakete', name: 'Astra Rakete 0,33l', category: 'Biere', price: 2.00, crateSize: 24 },
+  { id: 'd-weizen', name: 'Hefeweizen 0,5l', category: 'Biere', price: 3.50, crateSize: 0 },
+  { id: 'd-colakorn', name: 'Cola-Korn', category: 'Longdrinks', price: 3.50, crateSize: 0 },
+  { id: 'd-bacardi', name: 'Cola-Bacardi', category: 'Longdrinks', price: 4.00, crateSize: 0 },
+  { id: 'd-havana', name: 'Cola-Havana', category: 'Longdrinks', price: 4.00, crateSize: 0 },
+  { id: 'd-jaeger', name: 'Jägermeister', category: 'Shots', price: 2.00, crateSize: 0 },
+  { id: 'd-ouzo', name: 'Ouzo', category: 'Shots', price: 2.00, crateSize: 0 },
+  { id: 'd-oldesloer', name: 'Oldesloer Korn / Weizen', category: 'Shots', price: 2.00, crateSize: 0 },
+  { id: 'd-mexikaner', name: 'Mexikaner (alkoholfrei)', category: 'Shots', price: 2.00, crateSize: 0 },
+  { id: 'd-lakritz', name: 'Lakritzlikör', category: 'Shots', price: 2.00, crateSize: 0 },
+  { id: 'd-softdrinks', name: 'Cola / Fanta / Sprite / Wasser', category: 'Alkoholfrei', price: 2.00, crateSize: 0 }
 ];
 
 const GUEST_TEAMS_3A = [
@@ -122,6 +124,18 @@ function offsetISO(days = 0) {
 function fmtDate(iso) {
   if (!iso || iso.length < 10) return iso || '';
   return `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
+}
+
+function fmtMonthLabel(ym) {
+  if (!ym || ym.length < 7) return ym || '';
+  const months = [
+    'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
+    'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'
+  ];
+  const mIdx = parseInt(ym.slice(5, 7), 10) - 1;
+  const year = ym.slice(0, 4);
+  if (mIdx < 0 || mIdx > 11) return ym;
+  return `${months[mIdx]} ${year}`;
 }
 
 function nowTimeLabel() {
@@ -191,6 +205,28 @@ function markAnnouncementRead(annId) {
   showToast('Als gelesen markiert ✓');
 }
 
+function getDrinkCrateSize(drink) {
+  if (!drink) return 0;
+  if (typeof drink.crateSize === 'number') return drink.crateSize;
+  const n = String(drink.name || '').toLowerCase();
+  if (n.includes('krombacher') || n.includes('astra')) return 24;
+  return 0;
+}
+
+function formatCrateBreakdown(qty, crateSize = 24) {
+  const n = Math.max(0, Number(qty || 0));
+  if (!crateSize || crateSize <= 0) return `${n} Stk.`;
+  const crates = Math.floor(n / crateSize);
+  const rest = n % crateSize;
+  if (crates > 0 && rest > 0) {
+    return `${crates} ${crates === 1 ? 'Kiste' : 'Kisten'} + ${rest} Fl.`;
+  }
+  if (crates > 0 && rest === 0) {
+    return `${crates} ${crates === 1 ? 'Kiste' : 'Kisten'}`;
+  }
+  return `0 Kisten + ${rest} Fl.`;
+}
+
 /* ============================================================================
    LADEBILDSCHIRM-STEUERUNG
    ============================================================================ */
@@ -239,7 +275,7 @@ function getAboutPhotoSrc(entry) {
 
 function createDefaultState() {
   return {
-    schemaVersion: 13,
+    schemaVersion: 14,
     cleanedPlaceholdersV1: true,
     homeCardOrder: ['games', 'pinboard', 'about'],
     announcement: {
@@ -267,6 +303,7 @@ function createDefaultState() {
       date: offsetISO(0),
       type: 'Ligaspiel',
       guestTeam: 'Casa Lions',
+      addedKrombacherAfV1: true,
       drinks: JSON.parse(JSON.stringify(DEFAULT_DRINKS)),
       attendees: [],
       history: []
@@ -359,6 +396,30 @@ function ensureStateIntegrity(st) {
   if (!Array.isArray(st.tourneyHistory)) st.tourneyHistory = [];
   if (!st.kasse) st.kasse = def.kasse;
   if (!Array.isArray(st.kasse.drinks) || !st.kasse.drinks.length) st.kasse.drinks = def.kasse.drinks;
+
+  // Einmalige Ergänzung von Krombacher Alkoholfrei 0,33l in bestehenden Daten
+  if (!st.kasse.addedKrombacherAfV1) {
+    const hasKrombacherAf = st.kasse.drinks.some(d =>
+      d.id === 'd-krombacher-af' ||
+      (String(d.name || '').toLowerCase().includes('krombacher') && String(d.name || '').toLowerCase().includes('alk'))
+    );
+    if (!hasKrombacherAf) {
+      const kIdx = st.kasse.drinks.findIndex(d => d.id === 'd-krombacher' || String(d.name || '').toLowerCase().includes('krombacher'));
+      const newItem = { id: 'd-krombacher-af', name: 'Krombacher Alkoholfrei 0,33l', category: 'Biere', price: 2.00, crateSize: 24 };
+      if (kIdx >= 0) st.kasse.drinks.splice(kIdx + 1, 0, newItem);
+      else st.kasse.drinks.unshift(newItem);
+    }
+    st.kasse.addedKrombacherAfV1 = true;
+  }
+
+  // Sicherstellen, dass Krombacher & Astra standardmäßig 24er-Kiste gesetzt haben
+  st.kasse.drinks.forEach(d => {
+    if (typeof d.crateSize !== 'number') {
+      const nm = String(d.name || '').toLowerCase();
+      d.crateSize = (nm.includes('krombacher') || nm.includes('astra')) ? 24 : 0;
+    }
+  });
+
   if (!Array.isArray(st.kasse.attendees)) st.kasse.attendees = [];
   if (!Array.isArray(st.kasse.history)) st.kasse.history = [];
   if (!st.syncConfig) st.syncConfig = def.syncConfig;
@@ -401,7 +462,7 @@ const ui = {
   tourneyGuests: [],
   kasseUnlocked: false,
   kasseSubTab: 'buchen',
-  kasseReportMode: 'day',
+  kasseReportMonth: offsetISO(0).slice(0, 7),
   isSyncingExternal: false
 };
 
@@ -2108,7 +2169,6 @@ function buildUltimateShieldInnerHtml(p, isHero = false) {
   const photoSrc = getPlayerPhotoSrc(p);
   const isMe = ui.currentUser === p.name;
 
-  // Großer Top-Links-Wert im Ultimate-Card-Stil (High Finish -> Checkout -> Doppel -> LD)
   let topVal = 'LD';
   let topLbl = 'PRO';
   if (p.highFinish) {
@@ -2240,7 +2300,6 @@ function renderKader() {
   });
 }
 
-/* Große Ultimate-Card-Vorstellung (Detail-Ansicht beim Antippen) */
 function openPlayerProfileModal(playerId) {
   const p = appState.players.find(item => item.id === playerId);
   if (!p) return;
@@ -2315,7 +2374,6 @@ function selectEditCardTheme(themeKey) {
   });
 }
 
-/* Bearbeitungs-Ansicht für die eigene Ultimate Card (oder Admin) */
 function openPlayerEditModal(playerId) {
   if (!canEditPlayer(playerId)) {
     showToast('Du kannst nur deine eigene Karte bearbeiten!');
@@ -2568,7 +2626,7 @@ async function deletePlayerFromKader(playerId) {
 }
 
 /* ============================================================================
-   TAB 5: KASSE (GETRÄNKEABRECHNUNG, TRESEN-PIN NUR FÜR ADMINS)
+   TAB 5: KASSE (GETRÄNKEBUCHUNG + GETRÄNKE-MONATSABRECHNUNG MIT 24ER-KISTEN)
    ============================================================================ */
 function calcKasseAttendeeTotal(att) {
   let sum = 0;
@@ -2577,6 +2635,149 @@ function calcKasseAttendeeTotal(att) {
     if (d && qty > 0) sum += d.price * qty;
   }
   return sum;
+}
+
+function buildMonthlyDrinkSummary(ym) {
+  const allDays = [
+    ...(appState.kasse.attendees.length > 0
+      ? [{ date: appState.kasse.date || offsetISO(0), attendees: appState.kasse.attendees, live: true }]
+      : []),
+    ...(appState.kasse.history || [])
+  ];
+
+  const monthDays = allDays.filter(d => String(d.date || '').startsWith(ym));
+  const byDrinkId = {};
+
+  appState.kasse.drinks.forEach((d, idx) => {
+    byDrinkId[d.id] = {
+      id: d.id,
+      name: d.name,
+      category: d.category || 'Sonstiges',
+      price: Number(d.price || 0),
+      crateSize: getDrinkCrateSize(d),
+      qty: 0,
+      revenue: 0,
+      order: idx
+    };
+  });
+
+  let activeEvenings = 0;
+  let totalRevenue = 0;
+  let totalItems = 0;
+
+  monthDays.forEach(day => {
+    let dayHasDrinks = false;
+    (day.attendees || []).forEach(att => {
+      for (const [dId, rawQty] of Object.entries(att.drinks || {})) {
+        const qty = Number(rawQty || 0);
+        if (qty <= 0) continue;
+        dayHasDrinks = true;
+
+        if (!byDrinkId[dId]) {
+          byDrinkId[dId] = {
+            id: dId,
+            name: dId,
+            category: 'Archiv / Gelöscht',
+            price: 0,
+            crateSize: 0,
+            qty: 0,
+            revenue: 0,
+            order: 999
+          };
+        }
+        const entry = byDrinkId[dId];
+        entry.qty += qty;
+        const rev = entry.price * qty;
+        entry.revenue += rev;
+        totalRevenue += rev;
+        totalItems += qty;
+      }
+    });
+    if (dayHasDrinks) activeEvenings++;
+  });
+
+  const allItems = Object.values(byDrinkId).sort((a, b) => a.order - b.order);
+  const consumedItems = allItems.filter(item => item.qty > 0);
+  const crateBeers = allItems.filter(item => item.crateSize === 24);
+  const consumedCrateBeers = crateBeers.filter(item => item.qty > 0);
+
+  let totalFullCrates = 0;
+  let totalLooseBeerBottles = 0;
+  let totalCrateBeerBottles = 0;
+
+  crateBeers.forEach(b => {
+    totalCrateBeerBottles += b.qty;
+    totalFullCrates += Math.floor(b.qty / 24);
+    totalLooseBeerBottles += (b.qty % 24);
+  });
+
+  return {
+    ym,
+    monthLabel: fmtMonthLabel(ym),
+    activeEvenings,
+    totalRevenue,
+    totalItems,
+    consumedItems,
+    crateBeers,
+    consumedCrateBeers,
+    totalFullCrates,
+    totalLooseBeerBottles,
+    totalCrateBeerBottles
+  };
+}
+
+function setKasseReportMonth(ym) {
+  if (!ym) return;
+  ui.kasseReportMonth = ym;
+  renderKasse();
+}
+
+async function copyKasseMonthlyList() {
+  const summary = buildMonthlyDrinkSummary(ui.kasseReportMonth);
+  const lines = [
+    `🍻 LOS DARTOS – Getränke-Monatsabrechnung (${summary.monthLabel})`,
+    `Abende: ${summary.activeEvenings} · Gesamtumsatz: ${formatEuro(summary.totalRevenue)}`,
+    ''
+  ];
+
+  if (summary.consumedCrateBeers.length > 0) {
+    lines.push('📦 BIER-KISTEN (24 Fl. = 1 Kiste, einzeln je Sorte):');
+    summary.consumedCrateBeers.forEach(b => {
+      lines.push(`• ${b.name}: ${formatCrateBreakdown(b.qty, 24)} (${b.qty} Fl. · ${formatEuro(b.revenue)})`);
+    });
+    lines.push('');
+  }
+
+  const otherDrinks = summary.consumedItems.filter(item => item.crateSize !== 24);
+  if (otherDrinks.length > 0) {
+    lines.push('🥤 WEITERE GETRÄNKE:');
+    otherDrinks.forEach(d => {
+      lines.push(`• ${d.name}: ${d.qty} Stk. (${formatEuro(d.revenue)})`);
+    });
+    lines.push('');
+  }
+
+  if (summary.consumedItems.length === 0) {
+    lines.push('Keine Getränke in diesem Monat gebucht.');
+  }
+
+  const text = lines.join('\n');
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      showToast('Getränke- & Kistenliste für WhatsApp kopiert! 📋');
+      return;
+    }
+  } catch (e) {}
+
+  // Fallback-Modal zum manuellen Kopieren
+  openModal(`
+    <h3 style="margin:0 0 8px;">📋 Monatsliste kopieren</h3>
+    <textarea rows="10" readonly onclick="this.select()">${esc(text)}</textarea>
+    <div style="display:flex; justify-content:flex-end; margin-top:10px;">
+      <button type="button" class="btn btn-gold" onclick="closeModal()">Schließen</button>
+    </div>
+  `);
 }
 
 function unlockKasse() {
@@ -2598,11 +2799,17 @@ function lockKasse() {
 
 function setKasseSubTab(sub) {
   ui.kasseSubTab = sub;
+  if (sub === 'druck' && !ui.kasseReportMonth) {
+    ui.kasseReportMonth = (appState.kasse.date || offsetISO(0)).slice(0, 7);
+  }
   renderKasse();
 }
 
 function updateKasseDate(val) {
   appState.kasse.date = val;
+  if (val && val.length >= 7) {
+    ui.kasseReportMonth = val.slice(0, 7);
+  }
   persistState();
 }
 
@@ -2642,6 +2849,51 @@ function addKasseGuestPlayer() {
   inp.value = '';
 }
 
+function addKasseDrink() {
+  const name = (document.getElementById('new-drink-name')?.value || '').trim();
+  const category = document.getElementById('new-drink-cat')?.value || 'Biere';
+  const price = parseFloat(document.getElementById('new-drink-price')?.value || '2');
+  const isCrate = Boolean(document.getElementById('new-drink-crate')?.checked);
+
+  if (!name) {
+    showToast('Bitte Getränkenamen eingeben');
+    return;
+  }
+  if (isNaN(price) || price < 0) {
+    showToast('Bitte gültigen Preis eingeben');
+    return;
+  }
+
+  appState.kasse.drinks.push({
+    id: 'd-' + Date.now(),
+    name,
+    category,
+    price,
+    crateSize: isCrate ? 24 : 0
+  });
+  persistState();
+  renderKasse();
+  showToast(`${name} hinzugefügt!`);
+}
+
+function toggleKasseDrinkCrate(drinkId) {
+  const d = appState.kasse.drinks.find(x => x.id === drinkId);
+  if (!d) return;
+  d.crateSize = getDrinkCrateSize(d) === 24 ? 0 : 24;
+  persistState();
+  renderKasse();
+  showToast(d.crateSize === 24 ? '24er-Kisten-Umrechnung aktiviert' : 'Auf Stückzahl umgestellt');
+}
+
+function deleteKasseDrink(drinkId) {
+  const d = appState.kasse.drinks.find(x => x.id === drinkId);
+  if (!d) return;
+  appState.kasse.drinks = appState.kasse.drinks.filter(x => x.id !== drinkId);
+  persistState();
+  renderKasse();
+  showToast(`${d.name} entfernt`);
+}
+
 function renderKasse() {
   const wrap = document.getElementById('kasse-body');
   const admin = isCurrentUserAdmin();
@@ -2669,7 +2921,7 @@ function renderKasse() {
       </div>
       <div class="segmented cols-3">
         <button type="button" class="seg-btn ${ui.kasseSubTab === 'buchen' ? 'active' : ''}" onclick="setKasseSubTab('buchen')">🍻 Buchen</button>
-        <button type="button" class="seg-btn ${ui.kasseSubTab === 'druck' ? 'active-gold' : ''}" onclick="setKasseSubTab('druck')">🖨️ Druck &amp; Monat</button>
+        <button type="button" class="seg-btn ${ui.kasseSubTab === 'druck' ? 'active-gold' : ''}" onclick="setKasseSubTab('druck')">📊 Monat &amp; Druck</button>
         <button type="button" class="seg-btn ${ui.kasseSubTab === 'backup' ? 'active' : ''}" onclick="setKasseSubTab('backup')">💾 Karte &amp; PIN</button>
       </div>
     </div>
@@ -2767,48 +3019,96 @@ function renderKasse() {
       grid.appendChild(tile);
     });
   } else if (ui.kasseSubTab === 'druck') {
-    const allDays = [
-      { date: appState.kasse.date || offsetISO(0), attendees: appState.kasse.attendees, live: true },
-      ...(appState.kasse.history || [])
-    ];
-    const ym = (appState.kasse.date || offsetISO(0)).slice(0, 7);
-    const monthDays = allDays.filter(d => (d.date || '').startsWith(ym));
-    let monthSum = 0;
-    const rows = [];
-    monthDays.forEach(day => {
-      (day.attendees || []).forEach(a => {
-        const s = calcKasseAttendeeTotal(a);
-        if (s > 0) {
-          monthSum += s;
-          rows.push({ date: day.date, name: a.name, team: a.teamName, sum: s, paid: a.paid });
-        }
-      });
-    });
+    const ym = ui.kasseReportMonth || (appState.kasse.date || offsetISO(0)).slice(0, 7);
+    const summary = buildMonthlyDrinkSummary(ym);
 
     wrap.innerHTML = navHtml + `
+      <div class="card no-print">
+        <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:10px; flex-wrap:wrap;">
+          <div style="flex:1; min-width:170px;">
+            <label class="field-label" for="kasse-report-month">Monat wählen</label>
+            <input type="month" id="kasse-report-month" value="${esc(ym)}" onchange="setKasseReportMonth(this.value)" />
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-green btn-sm" onclick="copyKasseMonthlyList()">📋 Einkaufsliste kopieren</button>
+            <button type="button" class="btn btn-gold btn-sm" onclick="window.print()">🖨️ Drucken / PDF</button>
+          </div>
+        </div>
+      </div>
+
       <div class="card">
         <h2 class="card-title">
-          <span>🖨️ Monatsübersicht (${ym})</span>
-          <button type="button" class="btn btn-gold btn-sm no-print" onclick="window.print()">Drucken / PDF</button>
+          <span>📦 Bier-Kisten je Sorte (${esc(summary.monthLabel)})</span>
+          <span class="badge badge-gold">24 Flaschen = 1 Kiste</span>
+        </h2>
+
+        <div class="grid-2" style="margin-bottom:10px;">
+          ${summary.crateBeers.map(b => {
+            const crates = Math.floor(b.qty / 24);
+            const rest = b.qty % 24;
+            const hasSales = b.qty > 0;
+            return `
+              <div class="tourney-box" style="margin:0; border-color:${hasSales ? 'var(--gold-border)' : 'var(--border)'}; opacity:${hasSales ? '1' : '0.68'};">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+                  <strong style="font-size:0.88rem;">🍺 ${esc(b.name)}</strong>
+                  <span class="badge ${hasSales ? 'badge-gold' : 'badge-muted'}">${b.qty} Fl.</span>
+                </div>
+                <div style="font-size:1.05rem; font-weight:900; color:${crates > 0 ? 'var(--gold-bright)' : 'var(--text-main)'};">
+                  ${formatCrateBreakdown(b.qty, 24)}
+                </div>
+                <div style="font-size:0.74rem; color:var(--text-muted); margin-top:2px;">
+                  ${crates > 0 ? `${crates} volle ${crates === 1 ? 'Kiste' : 'Kisten'}${rest > 0 ? ` + ${rest} Einzelfl.` : ''}` : (rest > 0 ? `Noch ${24 - rest} Fl. bis zur vollen Kiste` : 'Kein Verbrauch')} · ${formatEuro(b.revenue)}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="drink-row" style="margin:0; border-color:var(--green-border); background:var(--green-bg);">
+          <span style="font-size:0.82rem; font-weight:800;">🍺 Kistenbier gesamt (${summary.activeEvenings} ${summary.activeEvenings === 1 ? 'Abend' : 'Abende'})</span>
+          <strong style="color:var(--gold-bright);">${summary.totalCrateBeerBottles} Fl. (${formatCrateBreakdown(summary.totalCrateBeerBottles, 24)})</strong>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">
+          <span>📊 Getränke-Monatsabrechnung – ${esc(summary.monthLabel)}</span>
+          <span class="badge badge-gold">Umsatz: ${formatEuro(summary.totalRevenue)}</span>
         </h2>
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>Datum</th><th>Spieler</th><th>Team</th><th class="num">Betrag</th><th>Status</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Getränk</th>
+                <th>Kategorie</th>
+                <th>Kisten / Einheit</th>
+                <th class="num">Stk.</th>
+                <th class="num">Umsatz</th>
+              </tr>
+            </thead>
             <tbody>
-              ${rows.length === 0
-                ? '<tr><td colspan="5">Keine Buchungen in diesem Monat.</td></tr>'
-                : rows.map(r => `
+              ${summary.consumedItems.length === 0
+                ? '<tr><td colspan="5">Keine Getränke in diesem Monat gebucht.</td></tr>'
+                : summary.consumedItems.map(item => `
                   <tr>
-                    <td>${fmtDate(r.date)}</td>
-                    <td><strong>${esc(r.name)}</strong></td>
-                    <td>${esc(r.team)}</td>
-                    <td class="num"><strong>${formatEuro(r.sum)}</strong></td>
-                    <td>${r.paid ? 'Bezahlt' : 'Offen'}</td>
+                    <td><strong>${esc(item.name)}</strong></td>
+                    <td style="color:var(--text-muted);">${esc(item.category)}</td>
+                    <td>
+                      ${item.crateSize === 24
+                        ? `<strong style="color:var(--gold-bright);">${formatCrateBreakdown(item.qty, 24)}</strong>`
+                        : `${item.qty} Stk.`}
+                    </td>
+                    <td class="num">${item.qty}</td>
+                    <td class="num"><strong>${formatEuro(item.revenue)}</strong></td>
                   </tr>
                 `).join('')}
             </tbody>
             <tfoot>
-              <tr><th colspan="3">Gesamtsumme ${ym}</th><th class="num">${formatEuro(monthSum)}</th><th></th></tr>
+              <tr>
+                <th colspan="3">Gesamt ${esc(summary.monthLabel)} (${summary.activeEvenings} ${summary.activeEvenings === 1 ? 'Abend' : 'Abende'})</th>
+                <th class="num">${summary.totalItems}</th>
+                <th class="num" style="color:var(--gold-bright);">${formatEuro(summary.totalRevenue)}</th>
+              </tr>
             </tfoot>
           </table>
         </div>
@@ -2827,18 +3127,55 @@ function renderKasse() {
       ` : ''}
 
       <div class="card">
-        <h2 class="card-title"><span>🍹 Getränkekarte</span></h2>
-        ${appState.kasse.drinks.map(d => `
-          <div class="drink-row">
-            <div>
-              <strong>${esc(d.name)}</strong>
-              <div style="font-size:0.72rem; color:var(--text-muted);">${esc(d.category)}</div>
+        <h2 class="card-title"><span>🍹 Getränkekarte &amp; 24er-Kisten-Zuordnung</span></h2>
+        ${appState.kasse.drinks.map(d => {
+          const isCrate = getDrinkCrateSize(d) === 24;
+          return `
+            <div class="drink-row" style="flex-wrap:wrap;">
+              <div style="min-width:140px; flex:1;">
+                <strong>${esc(d.name)}</strong>
+                <div style="font-size:0.72rem; color:var(--text-muted);">${esc(d.category)} ${isCrate ? '· 📦 24 Fl. = 1 Kiste' : ''}</div>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <button type="button" class="btn btn-sm ${isCrate ? 'btn-gold' : 'btn-ghost'}" onclick="toggleKasseDrinkCrate('${d.id}')" title="24er-Kiste an/aus">
+                  ${isCrate ? '📦 24er' : 'Stk.'}
+                </button>
+                <input type="number" step="0.50" value="${Number(d.price).toFixed(2)}" style="width:76px; min-height:34px;" onchange="updateKasseDrinkPrice('${d.id}', this.value)" />
+                ${admin ? `<button type="button" class="btn btn-red btn-sm" style="min-height:34px; padding:4px 8px;" onclick="deleteKasseDrink('${d.id}')" title="Getränk entfernen">✕</button>` : ''}
+              </div>
             </div>
-            <div style="display:flex; align-items:center; gap:6px;">
-              <input type="number" step="0.50" value="${Number(d.price).toFixed(2)}" style="width:84px; min-height:36px;" onchange="updateKasseDrinkPrice('${d.id}', this.value)" />
+          `;
+        }).join('')}
+
+        <div class="tourney-box" style="margin-top:12px; margin-bottom:0;">
+          <div style="font-weight:800; font-size:0.84rem; color:var(--gold); margin-bottom:8px;">+ Neues Getränk zur Karte hinzufügen</div>
+          <div class="grid-2" style="margin-bottom:8px;">
+            <div>
+              <label class="field-label" for="new-drink-name">Name</label>
+              <input type="text" id="new-drink-name" placeholder="z. B. Jever Fun 0,33l" />
+            </div>
+            <div>
+              <label class="field-label" for="new-drink-cat">Kategorie</label>
+              <select id="new-drink-cat">
+                <option value="Biere">Biere</option>
+                <option value="Longdrinks">Longdrinks</option>
+                <option value="Shots">Shots</option>
+                <option value="Alkoholfrei">Alkoholfrei</option>
+              </select>
             </div>
           </div>
-        `).join('')}
+          <div class="grid-2" style="align-items:end;">
+            <div>
+              <label class="field-label" for="new-drink-price">Preis (€)</label>
+              <input type="number" id="new-drink-price" step="0.50" value="2.00" />
+            </div>
+            <label class="drink-row" style="margin:0; cursor:pointer; min-height:42px;">
+              <span style="font-size:0.8rem;">📦 24 Fl. = 1 Kiste</span>
+              <input type="checkbox" id="new-drink-crate" style="width:18px; height:18px; accent-color:var(--gold);" />
+            </label>
+          </div>
+          <button type="button" class="btn btn-green" style="width:100%; margin-top:8px;" onclick="addKasseDrink()">+ Getränk speichern</button>
+        </div>
       </div>
 
       <div class="card">
@@ -2979,8 +3316,9 @@ Object.assign(window, turnierModule, {
   saveSyncUrl, openEditEventModal, saveEventModal, deleteEvent,
   openPlayerProfileModal, openPlayerEditModal, selectEditCardTheme, uploadPlayerPhoto, removePlayerPhoto, savePlayerProfile,
   openAddPlayerModal, confirmAddKaderPlayer, deletePlayerFromKader,
-  unlockKasse, lockKasse, setKasseSubTab, updateKasseDate, updateKasseGuestTeam,
-  toggleKasseAttendee, addKasseGuestPlayer,
+  unlockKasse, lockKasse, setKasseSubTab, setKasseReportMonth, copyKasseMonthlyList,
+  updateKasseDate, updateKasseGuestTeam, toggleKasseAttendee, addKasseGuestPlayer,
+  addKasseDrink, toggleKasseDrinkCrate, deleteKasseDrink,
   openKasseBookingModal, changeKasseDrink, toggleKassePaid,
   settleKasseEvening, clearKasseEvening, saveKassePin, updateKasseDrinkPrice, exportFullBackup
 });
