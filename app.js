@@ -3,7 +3,7 @@
    Schritt 1: Modularer Aufbau + Smarter Ladebildschirm mit Schreibsperre
               + Ausgelagerte Foto-Speicherung gegen das 1-MB-Firebase-Limit
    Schritt 2: Persönlicher 4-stelliger PIN-Login & Profilschutz im Kader
-   Schritt 3: Offizielles Ankündigungsfenster (Home) + Ultimate Cards (Kader)
+   Schritt 3: Offizielles Ankündigungsfenster (Home) + Pro Ultimate Darts Cards
    ============================================================================ */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -35,6 +35,15 @@ const firebaseConfig = {
   appId: "1:933251807766:web:c2e8b517db945935089337"
 };
 
+const CARD_THEMES = [
+  { key: 'club', label: 'Smaragd', dot: 'linear-gradient(135deg, #22c55e, #facc15)' },
+  { key: 'gold', label: 'Icon Gold', dot: 'linear-gradient(135deg, #fde047, #a16207)' },
+  { key: 'fire', label: 'Feuerrot', dot: 'linear-gradient(135deg, #ef4444, #f97316)' },
+  { key: 'ice', label: 'Eisblau', dot: 'linear-gradient(135deg, #38bdf8, #0284c7)' },
+  { key: 'toxic', label: 'Toxic', dot: 'linear-gradient(135deg, #a3e635, #15803d)' },
+  { key: 'carbon', label: 'Carbon', dot: 'linear-gradient(135deg, #e2e8f0, #334155)' }
+];
+
 function makeDefaultPlayer(id, name, extra = {}) {
   return {
     id,
@@ -45,6 +54,7 @@ function makeDefaultPlayer(id, name, extra = {}) {
     isAdmin: false,
     photo: '',
     pin: '',
+    cardTheme: 'club',
     darts: '',
     favDouble: '',
     favCheckout: '',
@@ -68,7 +78,7 @@ const DEFAULT_PLAYERS = [
   makeDefaultPlayer('p-7', 'Henrik Von Holten'),
   makeDefaultPlayer('p-8', 'Florian Raabe'),
   makeDefaultPlayer('p-9', 'Marcus Haupthoff'),
-  makeDefaultPlayer('p-10', 'Tino Schierstedt', { nickname: 'Captain / Admin', role: 'Admin', isEdel: true, isAdmin: true }),
+  makeDefaultPlayer('p-10', 'Tino Schierstedt', { nickname: 'Captain / Admin', role: 'Admin', isEdel: true, isAdmin: true, cardTheme: 'gold' }),
   makeDefaultPlayer('p-11', 'Stephan Rollauer'),
   makeDefaultPlayer('p-12', 'Gösta Behrens'),
   makeDefaultPlayer('p-13', 'Malte Jürgensen'),
@@ -229,7 +239,7 @@ function getAboutPhotoSrc(entry) {
 
 function createDefaultState() {
   return {
-    schemaVersion: 12,
+    schemaVersion: 13,
     cleanedPlaceholdersV1: true,
     homeCardOrder: ['games', 'pinboard', 'about'],
     announcement: {
@@ -324,13 +334,16 @@ function ensureStateIntegrity(st) {
   if (!st || typeof st !== 'object') return def;
   if (!Array.isArray(st.players) || !st.players.length) st.players = def.players;
 
-  const stringFields = ['nickname', 'role', 'pin', 'darts', 'favDouble', 'favCheckout', 'highFinish', 'count180', 'since', 'walkOn', 'motto', 'favDrink'];
+  const stringFields = ['nickname', 'role', 'pin', 'cardTheme', 'darts', 'favDouble', 'favCheckout', 'highFinish', 'count180', 'since', 'walkOn', 'motto', 'favDrink'];
+  const validThemes = new Set(CARD_THEMES.map(t => t.key));
+
   st.players.forEach(p => {
     if (p.name === 'Tino Schierstedt') p.isAdmin = true;
     stringFields.forEach(f => {
       if (typeof p[f] !== 'string') p[f] = p[f] != null ? String(p[f]) : '';
     });
     if (!p.role) p.role = p.isAdmin ? 'Admin' : 'Spieler';
+    if (!validThemes.has(p.cardTheme)) p.cardTheme = 'club';
   });
 
   if (!st.announcement || typeof st.announcement !== 'object') {
@@ -783,7 +796,7 @@ function persistState() {
 /* ============================================================================
    BILD-KOMPRIMIERUNG (FÜR KADER- & ÜBER-UNS-FOTOS)
    ============================================================================ */
-function compressImageFile(file, maxDim = 260, quality = 0.74) {
+function compressImageFile(file, maxDim = 360, quality = 0.78) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (ev) => {
@@ -1332,7 +1345,9 @@ function attachLongPressReorder(el, contextType, index) {
   };
 
   el.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('button, input, select, textarea, label')) return;
+    if (e.target.closest('button, input, select, textarea, label')) {
+      if (e.target.closest('button') !== el) return;
+    }
     startX = e.clientX;
     startY = e.clientY;
     timer = setTimeout(() => {
@@ -2087,8 +2102,117 @@ function deleteEvent(id) {
 }
 
 /* ============================================================================
-   TAB 3: KADER – ULTIMATE PLAYER CARDS & PROFILSCHUTZ
+   TAB 3: KADER – PRO ULTIMATE DARTS CARDS (SCHILD-DESIGN + 6 EDITIONEN)
    ============================================================================ */
+function buildUltimateShieldInnerHtml(p, isHero = false) {
+  const photoSrc = getPlayerPhotoSrc(p);
+  const isMe = ui.currentUser === p.name;
+
+  // Großer Top-Links-Wert im Ultimate-Card-Stil (High Finish -> Checkout -> Doppel -> LD)
+  let topVal = 'LD';
+  let topLbl = 'PRO';
+  if (p.highFinish) {
+    topVal = p.highFinish;
+    topLbl = 'HIGH FIN';
+  } else if (p.favCheckout) {
+    topVal = p.favCheckout;
+    topLbl = 'CHECK';
+  } else if (p.favDouble) {
+    topVal = p.favDouble;
+    topLbl = 'DOPPEL';
+  }
+
+  const ligaLabel = p.isEdel ? 'EDEL' : 'HHEDL';
+  const nickLine = p.nickname
+    ? `„${esc(p.nickname)}“`
+    : (p.role && p.role !== 'Spieler' ? esc(p.role) : 'TSV Sparrieshoop');
+
+  const crestSvg = `
+    <svg width="${isHero ? '19' : '13'}" height="${isHero ? '19' : '13'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="color:var(--uc-accent);">
+      <circle cx="12" cy="12" r="9"></circle>
+      <circle cx="12" cy="12" r="5"></circle>
+      <circle cx="12" cy="12" r="1.6" fill="currentColor"></circle>
+      <path d="M18.5 5.5L13.5 10.5" stroke-linecap="round"></path>
+    </svg>
+  `;
+
+  return `
+    <div class="ult-shield-border">
+      <div class="ult-shield-inner">
+        <div class="ult-top-stage">
+          <div class="ult-left-rail">
+            <div class="ult-rating-val">${esc(topVal)}</div>
+            <div class="ult-rating-lbl">${esc(topLbl)}</div>
+            <div class="ult-rail-line"></div>
+            <div class="ult-liga-chip">${ligaLabel}</div>
+            <div class="ult-crest-mini" aria-hidden="true">${crestSvg}</div>
+            ${isMe ? '<span class="ult-me-star">⭐ DU</span>' : (p.isAdmin ? '<span class="ult-me-star">🛡️ ADM</span>' : '')}
+          </div>
+
+          <div class="ult-portrait-box">
+            ${photoSrc
+              ? `<img src="${photoSrc}" alt="${esc(p.name)}" />`
+              : `<div class="ult-portrait-fallback">${initials(p.name)}</div>`}
+          </div>
+        </div>
+
+        <div class="ult-nameplate">
+          <div class="ult-player-name">${esc(p.name)}</div>
+          <div class="ult-player-nick">${nickLine}</div>
+        </div>
+
+        <div class="ult-stats-split">
+          <div class="ult-stats-col">
+            <div class="ult-stat-line">
+              <span class="ult-stat-num">${esc(p.favDouble || '–')}</span>
+              <span class="ult-stat-key">DBL</span>
+            </div>
+            <div class="ult-stat-line">
+              <span class="ult-stat-num">${esc(p.favCheckout || '–')}</span>
+              <span class="ult-stat-key">CHK</span>
+            </div>
+            ${isHero ? `
+              <div class="ult-stat-line">
+                <span class="ult-stat-num">${esc(p.darts || '–')}</span>
+                <span class="ult-stat-key">DARTS</span>
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="ult-stats-divider"></div>
+
+          <div class="ult-stats-col">
+            <div class="ult-stat-line">
+              <span class="ult-stat-num">${esc(p.highFinish || '–')}</span>
+              <span class="ult-stat-key">HF</span>
+            </div>
+            <div class="ult-stat-line">
+              <span class="ult-stat-num">${esc(p.count180 || '0')}</span>
+              <span class="ult-stat-key">180</span>
+            </div>
+            ${isHero ? `
+              <div class="ult-stat-line">
+                <span class="ult-stat-num">${esc(p.since || '–')}</span>
+                <span class="ult-stat-key">SEIT</span>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+
+        <div class="ult-bottom-tip">
+          ${isHero ? '🎯 TSV SPARRIESHOOP · LOS DARTOS' : 'LOS DARTOS'}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function getCardThemeClass(p) {
+  const key = p && p.cardTheme ? p.cardTheme : 'club';
+  if (key === 'club') return '';
+  return 'theme-' + key;
+}
+
 function renderKader() {
   document.getElementById('kader-count').textContent = appState.players.length;
   const admin = isCurrentUserAdmin();
@@ -2100,57 +2224,14 @@ function renderKader() {
   grid.innerHTML = '';
 
   appState.players.forEach((p, idx) => {
-    const photoSrc = getPlayerPhotoSrc(p);
     const isMe = ui.currentUser === p.name;
     const card = document.createElement('button');
     card.type = 'button';
-    card.className = `ult-card ${isMe ? 'is-me' : ''} ${p.isEdel ? 'is-edel' : ''}`;
+    card.className = `ult-shield-wrap ${getCardThemeClass(p)} ${isMe ? 'is-me' : ''}`.trim();
     card.dataset.reorderType = 'kader';
     card.dataset.reorderIdx = String(idx);
     card.onclick = () => openPlayerProfileModal(p.id);
-
-    const rightTag = isMe
-      ? '<span class="ult-tag gold">⭐ DU</span>'
-      : (p.isAdmin
-        ? '<span class="ult-tag gold">🛡️ ADMIN</span>'
-        : (p.since ? `<span class="ult-tag">seit ${esc(p.since)}</span>` : '<span></span>'));
-
-    const subLabel = p.nickname
-      ? `„${esc(p.nickname)}“`
-      : (p.role && p.role !== 'Spieler' ? esc(p.role) : 'Los Dartos');
-
-    card.innerHTML = `
-      <div class="ult-card-top">
-        <span class="ult-tag ${p.isEdel ? 'gold' : ''}">${p.isEdel ? 'HHEDL · EDEL' : 'HHEDL'}</span>
-        ${rightTag}
-      </div>
-
-      <div class="ult-avatar-ring">
-        <div class="ult-avatar-inner">
-          ${photoSrc ? `<img src="${photoSrc}" alt="${esc(p.name)}" />` : initials(p.name)}
-        </div>
-      </div>
-
-      <div class="ult-name">${esc(p.name)}</div>
-      <div class="ult-nick">${subLabel}</div>
-
-      <div class="ult-divider"></div>
-
-      <div class="ult-mini-stats">
-        <div class="ult-stat-pill">
-          <span class="ult-stat-lbl">Doppel</span>
-          <span class="ult-stat-val">${esc(p.favDouble || '–')}</span>
-        </div>
-        <div class="ult-stat-pill">
-          <span class="ult-stat-lbl">Check</span>
-          <span class="ult-stat-val">${esc(p.favCheckout || '–')}</span>
-        </div>
-        <div class="ult-stat-pill">
-          <span class="ult-stat-lbl">High Fin.</span>
-          <span class="ult-stat-val">${esc(p.highFinish || '–')}</span>
-        </div>
-      </div>
-    `;
+    card.innerHTML = buildUltimateShieldInnerHtml(p, false);
 
     if (admin) {
       attachLongPressReorder(card, 'kader', idx);
@@ -2165,64 +2246,29 @@ function openPlayerProfileModal(playerId) {
   if (!p) return;
   const isMe = ui.currentUser === p.name;
   const canEdit = canEditPlayer(playerId);
-  const photoSrc = getPlayerPhotoSrc(p);
-
-  const roleText = p.role && p.role !== 'Spieler'
-    ? p.role
-    : (p.isAdmin ? 'Vereins-Admin' : 'Spieler · TSV Sparrieshoop');
 
   openModal(`
-    <div class="ult-hero-card">
-      <div class="ult-card-top" style="margin-bottom:6px;">
-        <div style="display:flex; gap:5px; flex-wrap:wrap;">
-          <span class="ult-tag">HHEDL</span>
-          ${p.isEdel ? '<span class="ult-tag gold">EDEL</span>' : ''}
-          ${p.isAdmin ? '<span class="ult-tag gold">🛡️ ADMIN</span>' : ''}
-        </div>
-        <button type="button" class="btn btn-ghost btn-sm" style="min-height:28px; padding:2px 8px;" onclick="closeModal()">✕</button>
-      </div>
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <span class="badge badge-gold">🃏 ULTIMATE PLAYER CARD</span>
+      <button type="button" class="btn btn-ghost btn-sm" style="min-height:30px; padding:2px 9px;" onclick="closeModal()">✕</button>
+    </div>
 
-      <div class="ult-hero-avatar">
-        <div class="ult-avatar-inner" style="font-size:1.7rem;">
-          ${photoSrc ? `<img src="${photoSrc}" alt="${esc(p.name)}" />` : initials(p.name)}
-        </div>
-      </div>
-
-      <h3 style="position:relative; z-index:1; margin:0; font-size:1.25rem; font-weight:900;">${esc(p.name)}</h3>
-      <div style="position:relative; z-index:1; font-size:0.84rem; font-weight:800; color:var(--gold); margin-top:2px;">
-        ${p.nickname ? `„${esc(p.nickname)}“` : esc(roleText)}
-      </div>
-      ${p.nickname ? `<div style="position:relative; z-index:1; font-size:0.74rem; color:var(--text-muted); margin-top:2px;">${esc(roleText)}</div>` : ''}
-
-      <div class="ult-hero-stats-grid">
-        <div class="ult-hero-stat">
-          <span class="ult-hero-stat-lbl">🎯 Darts</span>
-          <span class="ult-hero-stat-val">${esc(p.darts || '–')}</span>
-        </div>
-        <div class="ult-hero-stat">
-          <span class="ult-hero-stat-lbl">🔥 Liebl.-Doppel</span>
-          <span class="ult-hero-stat-val">${esc(p.favDouble || '–')}</span>
-        </div>
-        <div class="ult-hero-stat">
-          <span class="ult-hero-stat-lbl">✅ Liebl.-Check</span>
-          <span class="ult-hero-stat-val">${esc(p.favCheckout || '–')}</span>
-        </div>
-        <div class="ult-hero-stat">
-          <span class="ult-hero-stat-lbl">🏆 High Finish</span>
-          <span class="ult-hero-stat-val">${esc(p.highFinish || '–')}</span>
-        </div>
-        <div class="ult-hero-stat">
-          <span class="ult-hero-stat-lbl">⚡ 180er</span>
-          <span class="ult-hero-stat-val">${esc(p.count180 || '0')}</span>
-        </div>
-        <div class="ult-hero-stat">
-          <span class="ult-hero-stat-lbl">📅 Dabei seit</span>
-          <span class="ult-hero-stat-val">${esc(p.since || '–')}</span>
-        </div>
+    <div class="ult-hero-stage">
+      <div class="ult-shield-wrap is-hero ${getCardThemeClass(p)}">
+        ${buildUltimateShieldInnerHtml(p, true)}
       </div>
     </div>
 
     <div class="ult-bio-grid">
+      <div class="ult-bio-row">
+        <span class="ult-bio-ico">🎯</span>
+        <div style="min-width:0;">
+          <div class="ult-bio-lbl">Darts &amp; Rolle</div>
+          <div class="ult-bio-val">
+            ${esc(p.darts || 'Noch keine Darts eingetragen')} · ${esc(p.role || 'Spieler')}${p.isEdel ? ' (HHEDL & EDEL)' : ' (HHEDL)'}
+          </div>
+        </div>
+      </div>
       <div class="ult-bio-row">
         <span class="ult-bio-ico">🎵</span>
         <div style="min-width:0;">
@@ -2261,6 +2307,14 @@ function openPlayerProfileModal(playerId) {
   `);
 }
 
+function selectEditCardTheme(themeKey) {
+  const hiddenInput = document.getElementById('prof-theme');
+  if (hiddenInput) hiddenInput.value = themeKey;
+  document.querySelectorAll('.theme-swatch-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.theme === themeKey);
+  });
+}
+
 /* Bearbeitungs-Ansicht für die eigene Ultimate Card (oder Admin) */
 function openPlayerEditModal(playerId) {
   if (!canEditPlayer(playerId)) {
@@ -2273,6 +2327,7 @@ function openPlayerEditModal(playerId) {
   const isMe = ui.currentUser === p.name;
   const isTino = p.name === 'Tino Schierstedt';
   const photoSrc = getPlayerPhotoSrc(p);
+  const currentTheme = p.cardTheme || 'club';
 
   openModal(`
     <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
@@ -2288,10 +2343,23 @@ function openPlayerEditModal(playerId) {
     <div style="display:grid; gap:10px;">
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <label class="btn btn-gold btn-sm" style="cursor:pointer;">
-          📷 Profilbild hochladen
+          📷 Portrait-Foto hochladen
           <input type="file" accept="image/*" style="display:none;" onchange="uploadPlayerPhoto(event, '${p.id}')" />
         </label>
         ${photoSrc ? `<button type="button" class="btn btn-red btn-sm" onclick="removePlayerPhoto('${p.id}')">Foto entfernen</button>` : ''}
+      </div>
+
+      <div>
+        <label class="field-label">🎨 Karten-Edition wählen</label>
+        <input type="hidden" id="prof-theme" value="${esc(currentTheme)}" />
+        <div class="theme-picker-grid">
+          ${CARD_THEMES.map(th => `
+            <button type="button" class="theme-swatch-btn ${currentTheme === th.key ? 'active' : ''}" data-theme="${th.key}" onclick="selectEditCardTheme('${th.key}')">
+              <span class="theme-dot" style="background:${th.dot};"></span>
+              <span>${th.label}</span>
+            </button>
+          `).join('')}
+        </div>
       </div>
 
       <div class="grid-2">
@@ -2405,7 +2473,7 @@ async function uploadPlayerPhoto(event, playerId) {
   const p = appState.players.find(item => item.id === playerId);
   if (!p) return;
   try {
-    const compressed = await compressImageFile(file, 260, 0.74);
+    const compressed = await compressImageFile(file, 360, 0.78);
     const savedOk = await saveMediaDoc('player_' + p.id, compressed);
     p.photo = '';
     openPlayerEditModal(playerId);
@@ -2439,6 +2507,7 @@ function savePlayerProfile(playerId) {
   const p = appState.players.find(item => item.id === playerId);
   if (!p) return;
 
+  p.cardTheme = document.getElementById('prof-theme')?.value || 'club';
   p.nickname = (document.getElementById('prof-nick')?.value || '').trim();
   p.role = (document.getElementById('prof-role')?.value || '').trim() || (p.isAdmin ? 'Admin' : 'Spieler');
   p.darts = (document.getElementById('prof-darts')?.value || '').trim();
@@ -2908,7 +2977,7 @@ Object.assign(window, turnierModule, {
   addPinboardPost, deletePinboardPost, openEditAboutModal, saveAboutText, uploadAboutPhoto, deleteAboutPhoto,
   setScheduleSubView, setLeagueFilter, castVote, toggleEventExpand, addEventComment,
   saveSyncUrl, openEditEventModal, saveEventModal, deleteEvent,
-  openPlayerProfileModal, openPlayerEditModal, uploadPlayerPhoto, removePlayerPhoto, savePlayerProfile,
+  openPlayerProfileModal, openPlayerEditModal, selectEditCardTheme, uploadPlayerPhoto, removePlayerPhoto, savePlayerProfile,
   openAddPlayerModal, confirmAddKaderPlayer, deletePlayerFromKader,
   unlockKasse, lockKasse, setKasseSubTab, updateKasseDate, updateKasseGuestTeam,
   toggleKasseAttendee, addKasseGuestPlayer,
