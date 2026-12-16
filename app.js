@@ -3,6 +3,7 @@
    Schritt 1: Modularer Aufbau + Smarter Ladebildschirm mit Schreibsperre
               + Ausgelagerte Foto-Speicherung gegen das 1-MB-Firebase-Limit
    Schritt 2: Persönlicher 4-stelliger PIN-Login & Profilschutz im Kader
+   Schritt 3: Offizielles Ankündigungsfenster (Home) + Ultimate Cards (Kader)
    ============================================================================ */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -21,6 +22,7 @@ const STORAGE_KEY = 'los_dartos_club_app_v9';
 const MEDIA_STORAGE_KEY = 'los_dartos_media_cache_v1';
 const USER_STORAGE_KEY = 'los_dartos_current_user_v9';
 const USER_AUTH_KEY = 'los_dartos_user_auth_v10';
+const SEEN_ANN_KEY = 'los_dartos_seen_announcement_v1';
 const DEFAULT_SYNC_URL = 'https://raw.githubusercontent.com/tschierstedt/los-dartos-sync/main/data.json';
 const FIREBASE_APP_ID = 'los-dartos-app';
 
@@ -33,22 +35,45 @@ const firebaseConfig = {
   appId: "1:933251807766:web:c2e8b517db945935089337"
 };
 
+function makeDefaultPlayer(id, name, extra = {}) {
+  return {
+    id,
+    name,
+    nickname: '',
+    role: 'Spieler',
+    isEdel: false,
+    isAdmin: false,
+    photo: '',
+    pin: '',
+    darts: '',
+    favDouble: '',
+    favCheckout: '',
+    highFinish: '',
+    count180: '',
+    since: '',
+    walkOn: '',
+    motto: '',
+    favDrink: '',
+    ...extra
+  };
+}
+
 const DEFAULT_PLAYERS = [
-  { id: 'p-1', name: 'André Mann', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
-  { id: 'p-2', name: 'Daniel Aurich', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
-  { id: 'p-3', name: 'Fabian Fubel', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
-  { id: 'p-4', name: 'Alexander Maaß', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
-  { id: 'p-5', name: 'Lars Grandlich', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
-  { id: 'p-6', name: 'Marc Eilers', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
-  { id: 'p-7', name: 'Henrik Von Holten', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
-  { id: 'p-8', name: 'Florian Raabe', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
-  { id: 'p-9', name: 'Marcus Haupthoff', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
-  { id: 'p-10', name: 'Tino Schierstedt', nickname: 'Captain / Admin', role: 'Admin', isEdel: true, isAdmin: true, photo: '', pin: '' },
-  { id: 'p-11', name: 'Stephan Rollauer', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
-  { id: 'p-12', name: 'Gösta Behrens', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
-  { id: 'p-13', name: 'Malte Jürgensen', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
-  { id: 'p-14', name: 'Dominik Stalter-Cornely', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
-  { id: 'p-15', name: 'Patrick Baumann', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' }
+  makeDefaultPlayer('p-1', 'André Mann'),
+  makeDefaultPlayer('p-2', 'Daniel Aurich'),
+  makeDefaultPlayer('p-3', 'Fabian Fubel'),
+  makeDefaultPlayer('p-4', 'Alexander Maaß'),
+  makeDefaultPlayer('p-5', 'Lars Grandlich'),
+  makeDefaultPlayer('p-6', 'Marc Eilers'),
+  makeDefaultPlayer('p-7', 'Henrik Von Holten'),
+  makeDefaultPlayer('p-8', 'Florian Raabe'),
+  makeDefaultPlayer('p-9', 'Marcus Haupthoff'),
+  makeDefaultPlayer('p-10', 'Tino Schierstedt', { nickname: 'Captain / Admin', role: 'Admin', isEdel: true, isAdmin: true }),
+  makeDefaultPlayer('p-11', 'Stephan Rollauer'),
+  makeDefaultPlayer('p-12', 'Gösta Behrens'),
+  makeDefaultPlayer('p-13', 'Malte Jürgensen'),
+  makeDefaultPlayer('p-14', 'Dominik Stalter-Cornely'),
+  makeDefaultPlayer('p-15', 'Patrick Baumann')
 ];
 
 const DEFAULT_DRINKS = [
@@ -89,6 +114,11 @@ function fmtDate(iso) {
   return `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
 }
 
+function nowTimeLabel() {
+  const now = new Date();
+  return `${fmtDate(offsetISO(0))} · ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} Uhr`;
+}
+
 function formatEuro(val) {
   return Number(val || 0).toFixed(2).replace('.', ',') + ' €';
 }
@@ -126,13 +156,29 @@ function openModal(html) {
 }
 
 function closeModal(force = false) {
-  // Ohne angemeldeten Spieler bleibt der Login-Dialog gesperrt
   if (!force && !ui.currentUser) return;
   document.getElementById('modalBackdrop').classList.remove('is-open');
 }
 
 function isValidFourDigitPin(pin) {
   return /^\d{4}$/.test(String(pin || '').trim());
+}
+
+function getSeenAnnouncementId() {
+  try {
+    return localStorage.getItem(SEEN_ANN_KEY) || '';
+  } catch (e) {
+    return '';
+  }
+}
+
+function markAnnouncementRead(annId) {
+  if (!annId) return;
+  try {
+    localStorage.setItem(SEEN_ANN_KEY, annId);
+  } catch (e) {}
+  renderHome();
+  showToast('Als gelesen markiert ✓');
 }
 
 /* ============================================================================
@@ -183,9 +229,18 @@ function getAboutPhotoSrc(entry) {
 
 function createDefaultState() {
   return {
-    schemaVersion: 11,
+    schemaVersion: 12,
     cleanedPlaceholdersV1: true,
     homeCardOrder: ['games', 'pinboard', 'about'],
+    announcement: {
+      active: false,
+      id: '',
+      title: '',
+      text: '',
+      level: 'info',
+      author: '',
+      updatedAt: ''
+    },
     players: JSON.parse(JSON.stringify(DEFAULT_PLAYERS)),
     aboutUs: {
       text: 'Willkommen bei Los Dartos – der Dartsparte des TSV Sparrieshoop! Wir treten in der HHEDL (Staffel 3A) sowie in der EDEL an. Training und Heimspiele finden in unserem Clubheim Am Rosengarten statt. Neue Gesichter und Gastspieler sind jederzeit herzlich willkommen!',
@@ -268,10 +323,19 @@ function ensureStateIntegrity(st) {
   const def = createDefaultState();
   if (!st || typeof st !== 'object') return def;
   if (!Array.isArray(st.players) || !st.players.length) st.players = def.players;
+
+  const stringFields = ['nickname', 'role', 'pin', 'darts', 'favDouble', 'favCheckout', 'highFinish', 'count180', 'since', 'walkOn', 'motto', 'favDrink'];
   st.players.forEach(p => {
     if (p.name === 'Tino Schierstedt') p.isAdmin = true;
-    if (typeof p.pin !== 'string') p.pin = '';
+    stringFields.forEach(f => {
+      if (typeof p[f] !== 'string') p[f] = p[f] != null ? String(p[f]) : '';
+    });
+    if (!p.role) p.role = p.isAdmin ? 'Admin' : 'Spieler';
   });
+
+  if (!st.announcement || typeof st.announcement !== 'object') {
+    st.announcement = def.announcement;
+  }
   if (!Array.isArray(st.homeCardOrder) || st.homeCardOrder.length < 3) st.homeCardOrder = def.homeCardOrder;
   if (!st.aboutUs) st.aboutUs = def.aboutUs;
   if (!Array.isArray(st.aboutUs.photos)) st.aboutUs.photos = [];
@@ -469,7 +533,7 @@ async function migrateEmbeddedPhotosIfNeeded(parsedState) {
 }
 
 /* ============================================================================
-   AUTHENTIFIZIERUNG & PERSÖNLICHER PIN-LOGIN (SCHRITT 2)
+   AUTHENTIFIZIERUNG & PERSÖNLICHER PIN-LOGIN
    ============================================================================ */
 function ensureAuthenticatedSession() {
   const localAuth = readLocalAuth();
@@ -478,7 +542,6 @@ function ensureAuthenticatedSession() {
     legacyUser = localStorage.getItem(USER_STORAGE_KEY) || '';
   } catch (e) {}
 
-  // Fall 1: Gerät hat bereits eine gespeicherte Name+PIN-Sitzung
   if (localAuth && localAuth.name) {
     const player = appState.players.find(p => p.name === localAuth.name);
     if (player && player.pin && player.pin === localAuth.pin) {
@@ -488,13 +551,11 @@ function ensureAuthenticatedSession() {
       return;
     }
     if (player && !player.pin) {
-      // PIN wurde vom Admin zurückgesetzt -> direkt neue PIN anlegen lassen
       ui.currentUser = null;
       renderActiveView();
       openPinSetupModal(player.id, true);
       return;
     }
-    // PIN stimmt nicht mehr (z. B. geändert) -> neu anmelden
     clearLocalAuth();
     ui.currentUser = null;
     renderActiveView();
@@ -506,7 +567,6 @@ function ensureAuthenticatedSession() {
     return;
   }
 
-  // Fall 2: Nutzer war vor dem PIN-Update schon unter einem Namen angemeldet
   if (legacyUser) {
     const legacyPlayer = appState.players.find(p => p.name === legacyUser);
     if (legacyPlayer) {
@@ -521,7 +581,6 @@ function ensureAuthenticatedSession() {
     }
   }
 
-  // Fall 3: Ganz neu -> Spieler auswählen
   ui.currentUser = null;
   renderActiveView();
   openUserSelectionModal();
@@ -627,19 +686,23 @@ async function initFirebaseLiveSync() {
           const parsed = ensureStateIntegrity(JSON.parse(remoteData.payload));
           isApplyingRemote = true;
           const prevPins = appState.pinboard.length;
+          const prevAnnId = appState.announcement?.id || '';
           appState = parsed;
           try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(buildSlimStateForCloud(appState)));
           } catch (e) {}
 
-          if (cloudWriteAllowed && appState.pinboard.length > prevPins && appState.notifConfig?.enabled && appState.notifConfig?.pinboard) {
-            const newest = appState.pinboard[0];
-            if (newest && newest.author !== ui.currentUser) {
-              triggerAppNotification('📌 Neue Pinnwand-Nachricht', `${newest.author}: ${newest.text.slice(0, 60)}`);
+          if (cloudWriteAllowed && appState.notifConfig?.enabled) {
+            if (appState.announcement?.active && appState.announcement.id && appState.announcement.id !== prevAnnId && appState.announcement.author !== ui.currentUser) {
+              triggerAppNotification('📢 Offizielle Vereins-Ansage', appState.announcement.title || appState.announcement.text.slice(0, 60));
+            } else if (appState.pinboard.length > prevPins && appState.notifConfig?.pinboard) {
+              const newest = appState.pinboard[0];
+              if (newest && newest.author !== ui.currentUser) {
+                triggerAppNotification('📌 Neue Pinnwand-Nachricht', `${newest.author}: ${newest.text.slice(0, 60)}`);
+              }
             }
           }
 
-          // Prüfen, ob die eigene PIN von einem Admin remote zurückgesetzt/geändert wurde
           if (postBootStarted && ui.currentUser) {
             const me = getCurrentPlayerObj();
             const localAuth = readLocalAuth();
@@ -997,8 +1060,8 @@ function openAccountModal() {
     </div>
 
     <div style="display:grid; gap:8px;">
-      <button type="button" class="btn btn-green" onclick="closeModal(); openPlayerProfileModal('${me.id}');">
-        👤 Mein Profil &amp; Foto bearbeiten
+      <button type="button" class="btn btn-green" onclick="closeModal(); openPlayerEditModal('${me.id}');">
+        🃏 Meine Ultimate Card &amp; Foto bearbeiten
       </button>
       <button type="button" class="btn btn-ghost" onclick="openChangeOwnPinModal()">
         🔑 Meine persönliche PIN ändern
@@ -1237,7 +1300,7 @@ function resetPlayerPinByAdmin(playerId) {
 
   p.pin = '';
   persistState();
-  openPlayerProfileModal(playerId);
+  openPlayerEditModal(playerId);
   showToast(`PIN von ${p.name.split(' ')[0]} zurückgesetzt!`);
 }
 
@@ -1374,8 +1437,130 @@ function renderActiveView() {
 }
 
 /* ============================================================================
-   TAB 1: HOME (BEGRÜSSUNG, PLATZIERUNG, SPIELE, PINNWAND, ÜBER UNS)
+   TAB 1: HOME (ANKÜNDIGUNGSFENSTER, BEGRÜSSUNG, SPIELE, PINNWAND, ÜBER UNS)
    ============================================================================ */
+function renderAnnouncementHtml(admin) {
+  const ann = appState.announcement;
+  if (!ann || !ann.active || (!ann.title && !ann.text)) {
+    if (!admin) return '';
+    return `
+      <div class="ann-admin-empty">
+        <div style="font-size:0.8rem; color:var(--text-muted);">
+          <strong style="color:var(--gold);">📢 Offizielles Ankündigungsfenster</strong> · aktuell ausgeblendet
+        </div>
+        <button type="button" class="btn btn-gold btn-sm" onclick="openAnnouncementModal()">+ Ansage erstellen</button>
+      </div>
+    `;
+  }
+
+  const isImportant = ann.level === 'important';
+  const isUnread = Boolean(ann.id) && getSeenAnnouncementId() !== ann.id;
+
+  return `
+    <div class="announcement-card ${isImportant ? 'is-important' : ''}">
+      <div class="ann-header">
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <span class="badge ${isImportant ? 'badge-red' : 'badge-gold'}">
+            ${isImportant ? '🚨 WICHTIGE ANSAGE' : '📢 OFFIZIELLE VEREINS-INFO'}
+          </span>
+          ${isUnread ? '<span class="ann-new-badge">NEU</span>' : ''}
+        </div>
+        ${admin ? `
+          <div style="display:flex; gap:5px;">
+            <button type="button" class="btn btn-ghost btn-sm" style="min-height:28px; padding:2px 8px;" onclick="openAnnouncementModal()">✏️</button>
+            <button type="button" class="btn btn-red btn-sm" style="min-height:28px; padding:2px 8px;" onclick="hideAnnouncement()" title="Ankündigung ausblenden">✕</button>
+          </div>
+        ` : ''}
+      </div>
+
+      ${ann.title ? `<h3 class="ann-title">${esc(ann.title)}</h3>` : ''}
+      ${ann.text ? `<p class="ann-body">${esc(ann.text)}</p>` : ''}
+
+      <div class="ann-footer">
+        <span>${ann.author ? `Von ${esc(ann.author)}` : 'Vereinsleitung'}${ann.updatedAt ? ` · ${esc(ann.updatedAt)}` : ''}</span>
+        ${isUnread ? `<button type="button" class="btn btn-gold btn-sm" style="min-height:28px; padding:3px 10px;" onclick="markAnnouncementRead('${esc(ann.id)}')">✓ Gelesen</button>` : '<span>✓ Gelesen</span>'}
+      </div>
+    </div>
+  `;
+}
+
+function openAnnouncementModal() {
+  if (!isCurrentUserAdmin()) return;
+  const ann = appState.announcement || { active: false, title: '', text: '', level: 'info' };
+
+  openModal(`
+    <h3 style="margin:0 0 10px;">📢 Offizielle Vereins-Ankündigung</h3>
+    <p style="font-size:0.8rem; color:var(--text-muted); margin:0 0 12px;">
+      Erscheint für alle Spieler prominent ganz oben auf der Startseite mit „NEU“-Markierung.
+    </p>
+    <div style="display:grid; gap:10px;">
+      <div>
+        <label class="field-label" for="ann-ed-level">Dringlichkeit / Stil</label>
+        <select id="ann-ed-level">
+          <option value="info" ${ann.level !== 'important' ? 'selected' : ''}>📢 Offizielle Info (Gold)</option>
+          <option value="important" ${ann.level === 'important' ? 'selected' : ''}>🚨 Wichtig / Eilmeldung (Rot-Gold)</option>
+        </select>
+      </div>
+      <div>
+        <label class="field-label" for="ann-ed-title">Überschrift</label>
+        <input type="text" id="ann-ed-title" value="${esc(ann.title || '')}" placeholder="z. B. Trainingsausfall / Vereinsabend / Ligastart" />
+      </div>
+      <div>
+        <label class="field-label" for="ann-ed-text">Nachricht</label>
+        <textarea id="ann-ed-text" rows="4" placeholder="Offizielle Mitteilung an alle Los Dartos Spieler...">${esc(ann.text || '')}</textarea>
+      </div>
+      <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:4px;">
+        ${ann.active ? `<button type="button" class="btn btn-red btn-sm" onclick="hideAnnouncement(); closeModal();">Ausblenden</button>` : '<span></span>'}
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-ghost" onclick="closeModal()">Abbrechen</button>
+          <button type="button" class="btn btn-gold" onclick="saveAnnouncement()">Veröffentlichen</button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function saveAnnouncement() {
+  if (!isCurrentUserAdmin()) return;
+  const title = (document.getElementById('ann-ed-title')?.value || '').trim();
+  const text = (document.getElementById('ann-ed-text')?.value || '').trim();
+  const level = document.getElementById('ann-ed-level')?.value || 'info';
+
+  if (!title && !text) {
+    showToast('Bitte Überschrift oder Text eingeben!');
+    return;
+  }
+
+  const newId = 'ann-' + Date.now();
+  appState.announcement = {
+    active: true,
+    id: newId,
+    title,
+    text,
+    level,
+    author: ui.currentUser || 'Admin',
+    updatedAt: nowTimeLabel()
+  };
+
+  try {
+    localStorage.setItem(SEEN_ANN_KEY, newId);
+  } catch (e) {}
+
+  persistState();
+  closeModal();
+  renderHome();
+  showToast('Offizielle Ankündigung veröffentlicht! 📢');
+}
+
+function hideAnnouncement() {
+  if (!isCurrentUserAdmin()) return;
+  if (!appState.announcement) appState.announcement = {};
+  appState.announcement.active = false;
+  persistState();
+  renderHome();
+  showToast('Ankündigung ausgeblendet');
+}
+
 function renderHome() {
   const firstName = ui.currentUser ? ui.currentUser.split(' ')[0] : 'Dartfreund';
   document.getElementById('home-greeting').textContent = `Hallo ${firstName}! 🎯`;
@@ -1394,11 +1579,15 @@ function renderHome() {
     </button>
   `;
 
+  const admin = isCurrentUserAdmin();
   const openReminders = getOpenReminderEvents();
   const remWrap = document.getElementById('home-reminder-banner');
+
+  let topBannersHtml = renderAnnouncementHtml(admin);
+
   if (openReminders.length > 0) {
     const ev = openReminders.sort((a, b) => a.date.localeCompare(b.date))[0];
-    remWrap.innerHTML = `
+    topBannersHtml += `
       <div class="card" style="border-color:var(--gold); background:var(--gold-bg); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
         <div>
           <div style="font-weight:900; color:var(--gold-bright); font-size:0.86rem;">⏰ Abstimmung offen (${openReminders.length})</div>
@@ -1407,9 +1596,8 @@ function renderHome() {
         <button type="button" class="btn btn-gold btn-sm" onclick="switchView('spielplan')">Jetzt abstimmen</button>
       </div>
     `;
-  } else {
-    remWrap.innerHTML = '';
   }
+  remWrap.innerHTML = topBannersHtml;
 
   const container = document.getElementById('home-cards-container');
   container.innerHTML = '';
@@ -1418,8 +1606,6 @@ function renderHome() {
     .filter(e => e.date >= today && !e.score)
     .sort((a, b) => a.date.localeCompare(b.date))
     .slice(0, 3);
-
-  const admin = isCurrentUserAdmin();
 
   appState.homeCardOrder.forEach((cardKey, idx) => {
     const cardEl = document.createElement('div');
@@ -1901,7 +2087,7 @@ function deleteEvent(id) {
 }
 
 /* ============================================================================
-   TAB 3: KADER (MIT PROFILSCHUTZ & ADMIN-PIN-RESET)
+   TAB 3: KADER – ULTIMATE PLAYER CARDS & PROFILSCHUTZ
    ============================================================================ */
 function renderKader() {
   document.getElementById('kader-count').textContent = appState.players.length;
@@ -1910,111 +2096,261 @@ function renderKader() {
   if (addBtn) addBtn.classList.toggle('hidden', !admin);
 
   const grid = document.getElementById('kader-grid');
+  grid.className = 'ultimate-grid';
   grid.innerHTML = '';
 
   appState.players.forEach((p, idx) => {
     const photoSrc = getPlayerPhotoSrc(p);
     const isMe = ui.currentUser === p.name;
-    const tile = document.createElement('button');
-    tile.type = 'button';
-    tile.className = 'player-tile home-tile';
-    if (isMe) {
-      tile.style.borderColor = 'var(--gold)';
-      tile.style.boxShadow = '0 0 0 1px rgba(212, 175, 55, 0.35)';
-    }
-    tile.dataset.reorderType = 'kader';
-    tile.dataset.reorderIdx = String(idx);
-    tile.onclick = () => openPlayerProfileModal(p.id);
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = `ult-card ${isMe ? 'is-me' : ''} ${p.isEdel ? 'is-edel' : ''}`;
+    card.dataset.reorderType = 'kader';
+    card.dataset.reorderIdx = String(idx);
+    card.onclick = () => openPlayerProfileModal(p.id);
 
-    tile.innerHTML = `
-      <div style="display:flex; align-items:center; gap:9px;">
-        <div class="avatar home">${photoSrc ? `<img src="${photoSrc}" alt="" />` : initials(p.name)}</div>
-        <div style="min-width:0;">
-          <div style="font-weight:800; font-size:0.88rem; word-break:break-word;">${esc(p.name)}</div>
-          <div style="font-size:0.7rem; color:var(--text-muted);">${esc(p.nickname || 'Los Dartos')}</div>
+    const rightTag = isMe
+      ? '<span class="ult-tag gold">⭐ DU</span>'
+      : (p.isAdmin
+        ? '<span class="ult-tag gold">🛡️ ADMIN</span>'
+        : (p.since ? `<span class="ult-tag">seit ${esc(p.since)}</span>` : '<span></span>'));
+
+    const subLabel = p.nickname
+      ? `„${esc(p.nickname)}“`
+      : (p.role && p.role !== 'Spieler' ? esc(p.role) : 'Los Dartos');
+
+    card.innerHTML = `
+      <div class="ult-card-top">
+        <span class="ult-tag ${p.isEdel ? 'gold' : ''}">${p.isEdel ? 'HHEDL · EDEL' : 'HHEDL'}</span>
+        ${rightTag}
+      </div>
+
+      <div class="ult-avatar-ring">
+        <div class="ult-avatar-inner">
+          ${photoSrc ? `<img src="${photoSrc}" alt="${esc(p.name)}" />` : initials(p.name)}
         </div>
       </div>
-      <div style="display:flex; gap:4px; flex-wrap:wrap;">
-        ${isMe ? '<span class="badge badge-gold">⭐ Du</span>' : ''}
-        <span class="badge badge-green">HHEDL</span>
-        ${p.isEdel ? '<span class="badge badge-gold">EDEL</span>' : ''}
-        ${p.isAdmin ? '<span class="badge badge-gold">🛡️ Admin</span>' : ''}
+
+      <div class="ult-name">${esc(p.name)}</div>
+      <div class="ult-nick">${subLabel}</div>
+
+      <div class="ult-divider"></div>
+
+      <div class="ult-mini-stats">
+        <div class="ult-stat-pill">
+          <span class="ult-stat-lbl">Doppel</span>
+          <span class="ult-stat-val">${esc(p.favDouble || '–')}</span>
+        </div>
+        <div class="ult-stat-pill">
+          <span class="ult-stat-lbl">Check</span>
+          <span class="ult-stat-val">${esc(p.favCheckout || '–')}</span>
+        </div>
+        <div class="ult-stat-pill">
+          <span class="ult-stat-lbl">High Fin.</span>
+          <span class="ult-stat-val">${esc(p.highFinish || '–')}</span>
+        </div>
       </div>
     `;
 
-    // Nur Admins dürfen die Reihenfolge im Kader verschieben
     if (admin) {
-      attachLongPressReorder(tile, 'kader', idx);
+      attachLongPressReorder(card, 'kader', idx);
     }
-    grid.appendChild(tile);
+    grid.appendChild(card);
   });
 }
 
+/* Große Ultimate-Card-Vorstellung (Detail-Ansicht beim Antippen) */
 function openPlayerProfileModal(playerId) {
+  const p = appState.players.find(item => item.id === playerId);
+  if (!p) return;
+  const isMe = ui.currentUser === p.name;
+  const canEdit = canEditPlayer(playerId);
+  const photoSrc = getPlayerPhotoSrc(p);
+
+  const roleText = p.role && p.role !== 'Spieler'
+    ? p.role
+    : (p.isAdmin ? 'Vereins-Admin' : 'Spieler · TSV Sparrieshoop');
+
+  openModal(`
+    <div class="ult-hero-card">
+      <div class="ult-card-top" style="margin-bottom:6px;">
+        <div style="display:flex; gap:5px; flex-wrap:wrap;">
+          <span class="ult-tag">HHEDL</span>
+          ${p.isEdel ? '<span class="ult-tag gold">EDEL</span>' : ''}
+          ${p.isAdmin ? '<span class="ult-tag gold">🛡️ ADMIN</span>' : ''}
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" style="min-height:28px; padding:2px 8px;" onclick="closeModal()">✕</button>
+      </div>
+
+      <div class="ult-hero-avatar">
+        <div class="ult-avatar-inner" style="font-size:1.7rem;">
+          ${photoSrc ? `<img src="${photoSrc}" alt="${esc(p.name)}" />` : initials(p.name)}
+        </div>
+      </div>
+
+      <h3 style="position:relative; z-index:1; margin:0; font-size:1.25rem; font-weight:900;">${esc(p.name)}</h3>
+      <div style="position:relative; z-index:1; font-size:0.84rem; font-weight:800; color:var(--gold); margin-top:2px;">
+        ${p.nickname ? `„${esc(p.nickname)}“` : esc(roleText)}
+      </div>
+      ${p.nickname ? `<div style="position:relative; z-index:1; font-size:0.74rem; color:var(--text-muted); margin-top:2px;">${esc(roleText)}</div>` : ''}
+
+      <div class="ult-hero-stats-grid">
+        <div class="ult-hero-stat">
+          <span class="ult-hero-stat-lbl">🎯 Darts</span>
+          <span class="ult-hero-stat-val">${esc(p.darts || '–')}</span>
+        </div>
+        <div class="ult-hero-stat">
+          <span class="ult-hero-stat-lbl">🔥 Liebl.-Doppel</span>
+          <span class="ult-hero-stat-val">${esc(p.favDouble || '–')}</span>
+        </div>
+        <div class="ult-hero-stat">
+          <span class="ult-hero-stat-lbl">✅ Liebl.-Check</span>
+          <span class="ult-hero-stat-val">${esc(p.favCheckout || '–')}</span>
+        </div>
+        <div class="ult-hero-stat">
+          <span class="ult-hero-stat-lbl">🏆 High Finish</span>
+          <span class="ult-hero-stat-val">${esc(p.highFinish || '–')}</span>
+        </div>
+        <div class="ult-hero-stat">
+          <span class="ult-hero-stat-lbl">⚡ 180er</span>
+          <span class="ult-hero-stat-val">${esc(p.count180 || '0')}</span>
+        </div>
+        <div class="ult-hero-stat">
+          <span class="ult-hero-stat-lbl">📅 Dabei seit</span>
+          <span class="ult-hero-stat-val">${esc(p.since || '–')}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="ult-bio-grid">
+      <div class="ult-bio-row">
+        <span class="ult-bio-ico">🎵</span>
+        <div style="min-width:0;">
+          <div class="ult-bio-lbl">Walk-On-Song</div>
+          <div class="ult-bio-val">${esc(p.walkOn || 'Noch nicht eingetragen')}</div>
+        </div>
+      </div>
+      <div class="ult-bio-row">
+        <span class="ult-bio-ico">💬</span>
+        <div style="min-width:0;">
+          <div class="ult-bio-lbl">Spieler-Motto</div>
+          <div class="ult-bio-val">${esc(p.motto || 'Noch nicht eingetragen')}</div>
+        </div>
+      </div>
+      <div class="ult-bio-row">
+        <span class="ult-bio-ico">🍻</span>
+        <div style="min-width:0;">
+          <div class="ult-bio-lbl">Lieblingsgetränk am Tresen</div>
+          <div class="ult-bio-val">${esc(p.favDrink || 'Noch nicht eingetragen')}</div>
+        </div>
+      </div>
+    </div>
+
+    ${!canEdit ? `
+      <div style="font-size:0.75rem; color:var(--text-dim); margin-bottom:10px; text-align:center;">
+        🔒 Nur ${esc(p.name.split(' ')[0])} selbst oder ein Admin kann diese Karte bearbeiten.
+      </div>
+    ` : ''}
+
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+      ${canEdit
+        ? `<button type="button" class="btn btn-gold" onclick="openPlayerEditModal('${p.id}')">✏️ ${isMe ? 'Meine Karte bearbeiten' : 'Karte bearbeiten (Admin)'}</button>`
+        : '<span></span>'}
+      <button type="button" class="btn btn-ghost" onclick="closeModal()">Schließen</button>
+    </div>
+  `);
+}
+
+/* Bearbeitungs-Ansicht für die eigene Ultimate Card (oder Admin) */
+function openPlayerEditModal(playerId) {
+  if (!canEditPlayer(playerId)) {
+    showToast('Du kannst nur deine eigene Karte bearbeiten!');
+    return;
+  }
   const p = appState.players.find(item => item.id === playerId);
   if (!p) return;
   const admin = isCurrentUserAdmin();
   const isMe = ui.currentUser === p.name;
-  const canEdit = canEditPlayer(playerId);
   const isTino = p.name === 'Tino Schierstedt';
   const photoSrc = getPlayerPhotoSrc(p);
 
-  if (!canEdit) {
-    // Schreibgeschützte Ansicht für fremde Spielerprofile
-    openModal(`
-      <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
-        <div class="avatar home" style="width:60px; height:60px; font-size:1.2rem;">
-          ${photoSrc ? `<img src="${photoSrc}" alt="" />` : initials(p.name)}
-        </div>
-        <div>
-          <h3 style="margin:0; font-size:1.1rem;">${esc(p.name)}</h3>
-          <div style="font-size:0.8rem; color:var(--gold);">${esc(p.nickname || 'Los Dartos · TSV Sparrieshoop')}</div>
-        </div>
-      </div>
-
-      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px;">
-        <span class="badge badge-green">HHEDL</span>
-        ${p.isEdel ? '<span class="badge badge-gold">EDEL</span>' : ''}
-        ${p.isAdmin ? '<span class="badge badge-gold">🛡️ Vereins-Admin</span>' : ''}
-      </div>
-
-      <div class="tourney-box" style="margin-bottom:14px; font-size:0.8rem; color:var(--text-muted);">
-        🔒 Profilschutz aktiv: Nur <strong>${esc(p.name.split(' ')[0])}</strong> selbst oder ein Admin kann dieses Profil und das Foto ändern.
-      </div>
-
-      <div style="display:flex; justify-content:flex-end;">
-        <button type="button" class="btn btn-gold" onclick="closeModal()">Schließen</button>
-      </div>
-    `);
-    return;
-  }
-
-  // Bearbeitungs-Ansicht (eigenes Profil oder Admin)
   openModal(`
     <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
       <div class="avatar home" style="width:54px; height:54px; font-size:1.1rem;">
         ${photoSrc ? `<img src="${photoSrc}" alt="" />` : initials(p.name)}
       </div>
       <div>
-        <h3 style="margin:0; font-size:1.08rem;">${esc(p.name)}</h3>
-        <div style="font-size:0.78rem; color:var(--gold);">
-          ${p.isAdmin ? '🛡️ Vereins-Admin' : 'Spieler · TSV Sparrieshoop'} ${isMe ? '· Dein Profil' : ''}
-        </div>
+        <h3 style="margin:0; font-size:1.06rem;">✏️ ${esc(p.name)}</h3>
+        <div style="font-size:0.76rem; color:var(--gold);">Ultimate Card &amp; Profil bearbeiten</div>
       </div>
     </div>
 
     <div style="display:grid; gap:10px;">
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <label class="btn btn-gold btn-sm" style="cursor:pointer;">
-          📷 Bild hochladen
+          📷 Profilbild hochladen
           <input type="file" accept="image/*" style="display:none;" onchange="uploadPlayerPhoto(event, '${p.id}')" />
         </label>
         ${photoSrc ? `<button type="button" class="btn btn-red btn-sm" onclick="removePlayerPhoto('${p.id}')">Foto entfernen</button>` : ''}
       </div>
 
+      <div class="grid-2">
+        <div>
+          <label class="field-label" for="prof-nick">Spitzname</label>
+          <input type="text" id="prof-nick" value="${esc(p.nickname || '')}" placeholder="z. B. The Machine" />
+        </div>
+        <div>
+          <label class="field-label" for="prof-role">Rolle im Team</label>
+          <input type="text" id="prof-role" value="${esc(p.role || '')}" placeholder="z. B. Kapitän, Tresenwart, Spieler" />
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label class="field-label" for="prof-darts">🎯 Darts (Gewicht / Modell)</label>
+          <input type="text" id="prof-darts" value="${esc(p.darts || '')}" placeholder="z. B. 20g Soft / 23g Steel" />
+        </div>
+        <div>
+          <label class="field-label" for="prof-since">📅 Dabei seit</label>
+          <input type="text" id="prof-since" value="${esc(p.since || '')}" placeholder="z. B. 2021" />
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label class="field-label" for="prof-favdouble">🔥 Lieblingsdoppel</label>
+          <input type="text" id="prof-favdouble" value="${esc(p.favDouble || '')}" placeholder="z. B. D16 oder D20" />
+        </div>
+        <div>
+          <label class="field-label" for="prof-favcheckout">✅ Lieblings-Checkout</label>
+          <input type="text" id="prof-favcheckout" value="${esc(p.favCheckout || '')}" placeholder="z. B. 40, 81 oder 120" />
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label class="field-label" for="prof-highfinish">🏆 High Finish</label>
+          <input type="text" id="prof-highfinish" value="${esc(p.highFinish || '')}" placeholder="z. B. 124" />
+        </div>
+        <div>
+          <label class="field-label" for="prof-180">⚡ Anzahl 180er</label>
+          <input type="text" id="prof-180" value="${esc(p.count180 || '')}" placeholder="z. B. 5" />
+        </div>
+      </div>
+
       <div>
-        <label class="field-label">Spitzname / Info</label>
-        <input type="text" id="prof-nick" value="${esc(p.nickname || '')}" placeholder="z. B. 24g Darts / Doppel-Experte" />
+        <label class="field-label" for="prof-walkon">🎵 Walk-On-Song</label>
+        <input type="text" id="prof-walkon" value="${esc(p.walkOn || '')}" placeholder="Interpret – Songtitel" />
+      </div>
+
+      <div>
+        <label class="field-label" for="prof-motto">💬 Spieler-Motto</label>
+        <input type="text" id="prof-motto" value="${esc(p.motto || '')}" placeholder="z. B. Doppel gewinnt Spiele!" />
+      </div>
+
+      <div>
+        <label class="field-label" for="prof-favdrink">🍻 Lieblingsgetränk</label>
+        <input type="text" id="prof-favdrink" value="${esc(p.favDrink || '')}" placeholder="z. B. Krombacher, Astra Rotlicht..." />
       </div>
 
       <label class="drink-row" style="cursor:pointer;">
@@ -2051,7 +2387,7 @@ function openPlayerProfileModal(playerId) {
       <div style="display:flex; justify-content:space-between; gap:8px; margin-top:6px;">
         ${admin && !isTino ? `<button type="button" class="btn btn-red btn-sm" onclick="deletePlayerFromKader('${p.id}')">Spieler löschen</button>` : '<span></span>'}
         <div style="display:flex; gap:8px;">
-          <button type="button" class="btn btn-ghost" onclick="closeModal()">Abbrechen</button>
+          <button type="button" class="btn btn-ghost" onclick="openPlayerProfileModal('${p.id}')">Zurück</button>
           <button type="button" class="btn btn-green" onclick="savePlayerProfile('${p.id}')">Speichern</button>
         </div>
       </div>
@@ -2072,7 +2408,7 @@ async function uploadPlayerPhoto(event, playerId) {
     const compressed = await compressImageFile(file, 260, 0.74);
     const savedOk = await saveMediaDoc('player_' + p.id, compressed);
     p.photo = '';
-    openPlayerProfileModal(playerId);
+    openPlayerEditModal(playerId);
     renderKader();
     if (savedOk) showToast('Spielerbild sicher gespeichert!');
   } catch (e) {
@@ -2090,7 +2426,7 @@ async function removePlayerPhoto(playerId) {
   p.photo = '';
   await deleteMediaDoc('player_' + p.id);
   persistState();
-  openPlayerProfileModal(playerId);
+  openPlayerEditModal(playerId);
   renderKader();
   showToast('Foto entfernt');
 }
@@ -2102,16 +2438,29 @@ function savePlayerProfile(playerId) {
   }
   const p = appState.players.find(item => item.id === playerId);
   if (!p) return;
-  p.nickname = document.getElementById('prof-nick').value.trim();
-  p.isEdel = document.getElementById('prof-edel').checked;
+
+  p.nickname = (document.getElementById('prof-nick')?.value || '').trim();
+  p.role = (document.getElementById('prof-role')?.value || '').trim() || (p.isAdmin ? 'Admin' : 'Spieler');
+  p.darts = (document.getElementById('prof-darts')?.value || '').trim();
+  p.since = (document.getElementById('prof-since')?.value || '').trim();
+  p.favDouble = (document.getElementById('prof-favdouble')?.value || '').trim();
+  p.favCheckout = (document.getElementById('prof-favcheckout')?.value || '').trim();
+  p.highFinish = (document.getElementById('prof-highfinish')?.value || '').trim();
+  p.count180 = (document.getElementById('prof-180')?.value || '').trim();
+  p.walkOn = (document.getElementById('prof-walkon')?.value || '').trim();
+  p.motto = (document.getElementById('prof-motto')?.value || '').trim();
+  p.favDrink = (document.getElementById('prof-favdrink')?.value || '').trim();
+  p.isEdel = Boolean(document.getElementById('prof-edel')?.checked);
+
   const adminBox = document.getElementById('prof-admin');
   if (adminBox && isCurrentUserAdmin() && p.name !== 'Tino Schierstedt') {
     p.isAdmin = adminBox.checked;
   }
+
   persistState();
-  closeModal();
   renderKader();
-  showToast('Profil gespeichert');
+  openPlayerProfileModal(playerId);
+  showToast('Ultimate Card gespeichert! 🃏');
 }
 
 function openAddPlayerModal() {
@@ -2130,16 +2479,7 @@ function confirmAddKaderPlayer() {
   if (!isCurrentUserAdmin()) return;
   const name = document.getElementById('new-kader-player-name').value.trim();
   if (!name) return;
-  appState.players.push({
-    id: 'p-' + Date.now(),
-    name,
-    nickname: '',
-    role: 'Spieler',
-    isEdel: false,
-    isAdmin: false,
-    photo: '',
-    pin: ''
-  });
+  appState.players.push(makeDefaultPlayer('p-' + Date.now(), name));
   persistState();
   closeModal();
   renderKader();
@@ -2564,10 +2904,11 @@ Object.assign(window, turnierModule, {
   openUserSwitcherModal, openAccountModal, openUserSelectionModal, selectPlayerForLogin,
   openPinSetupModal, confirmPinSetup, openPinVerifyModal, confirmPinVerify,
   openChangeOwnPinModal, confirmChangeOwnPin, resetPlayerPinByAdmin, logoutCurrentUser,
+  openAnnouncementModal, saveAnnouncement, hideAnnouncement, markAnnouncementRead,
   addPinboardPost, deletePinboardPost, openEditAboutModal, saveAboutText, uploadAboutPhoto, deleteAboutPhoto,
   setScheduleSubView, setLeagueFilter, castVote, toggleEventExpand, addEventComment,
   saveSyncUrl, openEditEventModal, saveEventModal, deleteEvent,
-  openPlayerProfileModal, uploadPlayerPhoto, removePlayerPhoto, savePlayerProfile,
+  openPlayerProfileModal, openPlayerEditModal, uploadPlayerPhoto, removePlayerPhoto, savePlayerProfile,
   openAddPlayerModal, confirmAddKaderPlayer, deletePlayerFromKader,
   unlockKasse, lockKasse, setKasseSubTab, updateKasseDate, updateKasseGuestTeam,
   toggleKasseAttendee, addKasseGuestPlayer,
