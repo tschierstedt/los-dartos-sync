@@ -1,0 +1,2148 @@
+/* ============================================================================
+   LOS DARTOS – HAUPT-APP & CLOUD-SYNC (app.js)
+   Schritt 1: Modularer Aufbau + Smarter Ladebildschirm mit Schreibsperre
+              + Ausgelagerte Foto-Speicherung gegen das 1-MB-Firebase-Limit
+   ============================================================================ */
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+import {
+  getFirestore,
+  doc,
+  collection,
+  setDoc,
+  deleteDoc,
+  onSnapshot
+} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+import { createTurnierModule } from "./turnier.js";
+
+const STORAGE_KEY = 'los_dartos_club_app_v9';
+const MEDIA_STORAGE_KEY = 'los_dartos_media_cache_v1';
+const USER_STORAGE_KEY = 'los_dartos_current_user_v9';
+const DEFAULT_SYNC_URL = 'https://raw.githubusercontent.com/tschierstedt/los-dartos-sync/main/data.json';
+const FIREBASE_APP_ID = 'los-dartos-app';
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAdaxmEL9TudtNkjqjEYDhuIMYHeJgp73M",
+  authDomain: "los-dartos-app.firebaseapp.com",
+  projectId: "los-dartos-app",
+  storageBucket: "los-dartos-app.firebasestorage.app",
+  messagingSenderId: "933251807766",
+  appId: "1:933251807766:web:c2e8b517db945935089337"
+};
+
+const DEFAULT_PLAYERS = [
+  { id: 'p-1', name: 'André Mann', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
+  { id: 'p-2', name: 'Daniel Aurich', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
+  { id: 'p-3', name: 'Fabian Fubel', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
+  { id: 'p-4', name: 'Alexander Maaß', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
+  { id: 'p-5', name: 'Lars Grandlich', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
+  { id: 'p-6', name: 'Marc Eilers', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
+  { id: 'p-7', name: 'Henrik Von Holten', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
+  { id: 'p-8', name: 'Florian Raabe', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
+  { id: 'p-9', name: 'Marcus Haupthoff', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
+  { id: 'p-10', name: 'Tino Schierstedt', nickname: 'Captain / Admin', role: 'Admin', isEdel: true, isAdmin: true, photo: '' },
+  { id: 'p-11', name: 'Stephan Rollauer', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
+  { id: 'p-12', name: 'Gösta Behrens', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
+  { id: 'p-13', name: 'Malte Jürgensen', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
+  { id: 'p-14', name: 'Dominik Stalter-Cornely', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
+  { id: 'p-15', name: 'Patrick Baumann', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' }
+];
+
+const DEFAULT_DRINKS = [
+  { id: 'd-krombacher', name: 'Krombacher 0,33l', category: 'Biere', price: 2.00 },
+  { id: 'd-astra-urtyp', name: 'Astra Urtyp 0,33l', category: 'Biere', price: 2.00 },
+  { id: 'd-astra-rotlicht', name: 'Astra Rotlicht 0,33l', category: 'Biere', price: 2.00 },
+  { id: 'd-astra-rakete', name: 'Astra Rakete 0,33l', category: 'Biere', price: 2.00 },
+  { id: 'd-weizen', name: 'Hefeweizen 0,5l', category: 'Biere', price: 3.50 },
+  { id: 'd-colakorn', name: 'Cola-Korn', category: 'Longdrinks', price: 3.50 },
+  { id: 'd-bacardi', name: 'Cola-Bacardi', category: 'Longdrinks', price: 4.00 },
+  { id: 'd-havana', name: 'Cola-Havana', category: 'Longdrinks', price: 4.00 },
+  { id: 'd-jaeger', name: 'Jägermeister', category: 'Shots', price: 2.00 },
+  { id: 'd-ouzo', name: 'Ouzo', category: 'Shots', price: 2.00 },
+  { id: 'd-oldesloer', name: 'Oldesloer Korn / Weizen', category: 'Shots', price: 2.00 },
+  { id: 'd-mexikaner', name: 'Mexikaner (alkoholfrei)', category: 'Shots', price: 2.00 },
+  { id: 'd-lakritz', name: 'Lakritzlikör', category: 'Shots', price: 2.00 },
+  { id: 'd-softdrinks', name: 'Cola / Fanta / Sprite / Wasser', category: 'Alkoholfrei', price: 2.00 }
+];
+
+const GUEST_TEAMS_3A = [
+  'Casa Lions', 'Portugal DC', 'Burning Darts', 'Vikings', "Havanna's",
+  'Projekt Chaos', 'Die Unvergesslichen', 'Uetersener Hafensänger',
+  'Rising Fights', 'Die Dart Deppen', 'Uetersener Jungs',
+  "Nicole's Dragons", 'Die Giftzwerge', 'Dart Fighter'
+];
+
+/* ============================================================================
+   HILFSFUNKTIONEN
+   ============================================================================ */
+function offsetISO(days = 0) {
+  const d = new Date(Date.now() + days * 86400000);
+  const off = d.getTimezoneOffset();
+  return new Date(d.getTime() - off * 60000).toISOString().slice(0, 10);
+}
+
+function fmtDate(iso) {
+  if (!iso || iso.length < 10) return iso || '';
+  return `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
+}
+
+function formatEuro(val) {
+  return Number(val || 0).toFixed(2).replace('.', ',') + ' €';
+}
+
+function esc(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function initials(name) {
+  const parts = String(name || '').trim().split(/\s+/);
+  if (!parts[0]) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+function openModal(html) {
+  const bd = document.getElementById('modalBackdrop');
+  const ct = document.getElementById('modalContent');
+  ct.innerHTML = html;
+  ct.scrollTop = 0;
+  bd.classList.add('is-open');
+}
+
+function closeModal() {
+  document.getElementById('modalBackdrop').classList.remove('is-open');
+}
+
+/* ============================================================================
+   LADEBILDSCHIRM-STEUERUNG
+   ============================================================================ */
+function setLoadingStatus(msg) {
+  const el = document.getElementById('loadingStatusText');
+  if (el) el.textContent = msg;
+}
+
+function hideLoadingOverlay() {
+  const overlay = document.getElementById('appLoadingOverlay');
+  if (overlay && !overlay.classList.contains('is-hidden')) {
+    overlay.classList.add('is-hidden');
+  }
+}
+
+/* ============================================================================
+   STATE & SEPARATER MEDIEN-CACHE (FÜR FOTOS)
+   ============================================================================ */
+let mediaCache = {};
+try {
+  const savedMedia = localStorage.getItem(MEDIA_STORAGE_KEY);
+  if (savedMedia) mediaCache = JSON.parse(savedMedia) || {};
+} catch (e) {
+  mediaCache = {};
+}
+
+function saveMediaCacheLocal() {
+  try {
+    localStorage.setItem(MEDIA_STORAGE_KEY, JSON.stringify(mediaCache));
+  } catch (e) {
+    // Falls localStorage voll ist, bleibt mediaCache trotzdem im RAM aktiv
+  }
+}
+
+function getPlayerPhotoSrc(player) {
+  if (!player) return '';
+  const key = 'player_' + player.id;
+  if (mediaCache[key]) return mediaCache[key];
+  if (player.photo && String(player.photo).startsWith('data:')) return player.photo;
+  return '';
+}
+
+function getAboutPhotoSrc(entry) {
+  if (!entry) return '';
+  if (typeof entry === 'string' && entry.startsWith('data:')) return entry;
+  return mediaCache[entry] || '';
+}
+
+function createDefaultState() {
+  return {
+    schemaVersion: 10,
+    cleanedPlaceholdersV1: true,
+    homeCardOrder: ['games', 'pinboard', 'about'],
+    players: JSON.parse(JSON.stringify(DEFAULT_PLAYERS)),
+    aboutUs: {
+      text: 'Willkommen bei Los Dartos – der Dartsparte des TSV Sparrieshoop! Wir treten in der HHEDL (Staffel 3A) sowie in der EDEL an. Training und Heimspiele finden in unserem Clubheim Am Rosengarten statt. Neue Gesichter und Gastspieler sind jederzeit herzlich willkommen!',
+      photos: []
+    },
+    events: [],
+    pinboard: [],
+    tableHhedl: [],
+    tableEdel: [],
+    tournament: null,
+    tourneyHistory: [],
+    kasse: {
+      pin: '1896',
+      date: offsetISO(0),
+      type: 'Ligaspiel',
+      guestTeam: 'Casa Lions',
+      drinks: JSON.parse(JSON.stringify(DEFAULT_DRINKS)),
+      attendees: [],
+      history: []
+    },
+    syncConfig: {
+      url: DEFAULT_SYNC_URL,
+      lastSync: null
+    },
+    notifConfig: {
+      enabled: true,
+      pinboard: true,
+      votes: true,
+      reminderEnabled: true,
+      reminderDays: 3,
+      lastReminderDate: ''
+    }
+  };
+}
+
+function cleanupLegacyPlaceholders(st) {
+  if (!st || typeof st !== 'object') return false;
+  let changed = false;
+
+  if (Array.isArray(st.events)) {
+    const beforeLen = st.events.length;
+    st.events = st.events.filter(ev => {
+      if (!ev) return false;
+      const idStr = String(ev.id || '').toLowerCase();
+      const oppStr = String(ev.opponent || '').toLowerCase();
+      const isDemoFlag = Boolean(ev.isDemo) || idStr.includes('demo') || idStr.startsWith('ev-init');
+      const isEdelPlaceholder = ev.league === 'edel' && (
+        isDemoFlag ||
+        oppStr.includes('platzhalter') ||
+        oppStr.includes('edel-gegner') ||
+        oppStr.includes('edel gegner') ||
+        oppStr.includes('demo')
+      );
+      return !isEdelPlaceholder && !isDemoFlag;
+    });
+    if (st.events.length !== beforeLen) changed = true;
+  }
+
+  if (Array.isArray(st.pinboard)) {
+    const beforePinLen = st.pinboard.length;
+    st.pinboard = st.pinboard.filter(post => {
+      if (!post) return false;
+      const idStr = String(post.id || '').toLowerCase();
+      const authorStr = String(post.author || '').toLowerCase();
+      const isLegacyDemoId = idStr.includes('demo') || idStr.startsWith('pin-init') || idStr.startsWith('pb-init');
+      const isLegacyStephanPost = authorStr.includes('stephan') && !post.userCreated;
+      return !isLegacyDemoId && !isLegacyStephanPost;
+    });
+    if (st.pinboard.length !== beforePinLen) changed = true;
+  }
+
+  if (!st.cleanedPlaceholdersV1) {
+    st.cleanedPlaceholdersV1 = true;
+    changed = true;
+  }
+  return changed;
+}
+
+function ensureStateIntegrity(st) {
+  const def = createDefaultState();
+  if (!st || typeof st !== 'object') return def;
+  if (!Array.isArray(st.players) || !st.players.length) st.players = def.players;
+  st.players.forEach(p => {
+    if (p.name === 'Tino Schierstedt') p.isAdmin = true;
+  });
+  if (!Array.isArray(st.homeCardOrder) || st.homeCardOrder.length < 3) st.homeCardOrder = def.homeCardOrder;
+  if (!st.aboutUs) st.aboutUs = def.aboutUs;
+  if (!Array.isArray(st.aboutUs.photos)) st.aboutUs.photos = [];
+  if (!Array.isArray(st.events)) st.events = [];
+  if (!Array.isArray(st.pinboard)) st.pinboard = [];
+  if (!Array.isArray(st.tableHhedl)) st.tableHhedl = [];
+  if (!Array.isArray(st.tableEdel)) st.tableEdel = [];
+  if (!Array.isArray(st.tourneyHistory)) st.tourneyHistory = [];
+  if (!st.kasse) st.kasse = def.kasse;
+  if (!Array.isArray(st.kasse.drinks) || !st.kasse.drinks.length) st.kasse.drinks = def.kasse.drinks;
+  if (!Array.isArray(st.kasse.attendees)) st.kasse.attendees = [];
+  if (!Array.isArray(st.kasse.history)) st.kasse.history = [];
+  if (!st.syncConfig) st.syncConfig = def.syncConfig;
+  if (!st.syncConfig.url) st.syncConfig.url = DEFAULT_SYNC_URL;
+  if (!st.notifConfig) st.notifConfig = def.notifConfig;
+  cleanupLegacyPlaceholders(st);
+  return st;
+}
+
+let appState = createDefaultState();
+try {
+  const saved = localStorage.getItem(STORAGE_KEY);
+  if (saved) appState = ensureStateIntegrity(JSON.parse(saved));
+} catch (e) {}
+
+const ui = {
+  view: 'home',
+  currentUser: null,
+  scheduleSubView: 'schedule',
+  leagueFilter: 'all',
+  expandedEvents: {},
+  tourneyName: 'Vereinsturnier',
+  tourneyCategory: 'single',
+  tourneyMode: 'swiss',
+  tourneyDiscipline: '501 Double Out',
+  tourneyFormat: 'Best of 3 Legs',
+  tourneyBoards: 3,
+  tourneyThirdPlace: true,
+  tourneyDoubleRound: false,
+  tourneyGroupCount: 2,
+  tourneyGroupAdvance: 2,
+  swissRounds: 0,
+  swissPairing: 'standard',
+  swissPointsSystem: '2-1-0',
+  swissTieBreaker: 'buchholz',
+  swissByeMode: 'full',
+  tourneyFixedTeams: [],
+  tourneyActiveTab: 'matches',
+  tourneySelected: [],
+  tourneyGuests: [],
+  kasseUnlocked: false,
+  kasseSubTab: 'buchen',
+  kasseReportMode: 'day',
+  isSyncingExternal: false
+};
+
+try {
+  const savedUser = localStorage.getItem(USER_STORAGE_KEY);
+  if (savedUser) ui.currentUser = savedUser;
+} catch (e) {}
+
+function getCurrentPlayerObj() {
+  if (!ui.currentUser) return null;
+  return appState.players.find(p => p.name === ui.currentUser) || null;
+}
+
+function isCurrentUserAdmin() {
+  const p = getCurrentPlayerObj();
+  if (!p) return false;
+  return p.name === 'Tino Schierstedt' || Boolean(p.isAdmin);
+}
+
+/* ============================================================================
+   FIREBASE FIRESTORE LIVE-SYNC MIT SCHREIBSPERRE & SEPARATEM FOTO-SPEICHER
+   ============================================================================ */
+let db = null;
+let auth = null;
+let firebaseReady = false;
+let cloudWriteAllowed = false; // WICHTIG: Erst true, wenn echter Cloud-Stand geladen wurde!
+let isApplyingRemote = false;
+let postBootStarted = false;
+
+function buildSlimStateForCloud(st) {
+  const clone = JSON.parse(JSON.stringify(st));
+  // Spielerfotos NIEMALS in das Hauptdokument schreiben (1-MB-Schutz)
+  if (Array.isArray(clone.players)) {
+    clone.players.forEach(p => {
+      if (p.photo && String(p.photo).startsWith('data:')) {
+        p.photo = '';
+      }
+    });
+  }
+  // Über-uns-Fotos nur als IDs im Hauptdokument speichern
+  if (clone.aboutUs && Array.isArray(clone.aboutUs.photos)) {
+    clone.aboutUs.photos = clone.aboutUs.photos.filter(item => typeof item === 'string' && !item.startsWith('data:'));
+  }
+  return clone;
+}
+
+async function saveMediaDoc(mediaId, dataUrl) {
+  mediaCache[mediaId] = dataUrl;
+  saveMediaCacheLocal();
+
+  if (!firebaseReady || !db || !auth?.currentUser || !cloudWriteAllowed) {
+    showToast('Offline – Foto lokal zwischengespeichert');
+    return false;
+  }
+
+  try {
+    const mediaRef = doc(db, 'artifacts', FIREBASE_APP_ID, 'public', 'data', 'clubMedia', mediaId);
+    await setDoc(mediaRef, {
+      dataUrl,
+      updatedAt: new Date().toISOString(),
+      updatedBy: ui.currentUser || 'unbekannt'
+    });
+    return true;
+  } catch (err) {
+    console.warn('Foto-Upload Fehler:', err);
+    showToast('Cloud-Fehler beim Foto-Speichern!');
+    return false;
+  }
+}
+
+async function deleteMediaDoc(mediaId) {
+  delete mediaCache[mediaId];
+  saveMediaCacheLocal();
+
+  if (!firebaseReady || !db || !auth?.currentUser || !cloudWriteAllowed) return;
+  try {
+    const mediaRef = doc(db, 'artifacts', FIREBASE_APP_ID, 'public', 'data', 'clubMedia', mediaId);
+    await deleteDoc(mediaRef);
+  } catch (err) {
+    console.warn('Foto-Löschfehler:', err);
+  }
+}
+
+async function migrateEmbeddedPhotosIfNeeded(parsedState) {
+  let migratedAny = false;
+
+  if (Array.isArray(parsedState.players)) {
+    for (const p of parsedState.players) {
+      if (p.photo && String(p.photo).startsWith('data:')) {
+        const key = 'player_' + p.id;
+        await saveMediaDoc(key, p.photo);
+        p.photo = '';
+        migratedAny = true;
+      }
+    }
+  }
+
+  if (parsedState.aboutUs && Array.isArray(parsedState.aboutUs.photos)) {
+    const updatedList = [];
+    for (let i = 0; i < parsedState.aboutUs.photos.length; i++) {
+      const entry = parsedState.aboutUs.photos[i];
+      if (typeof entry === 'string' && entry.startsWith('data:')) {
+        const mediaId = `about_${Date.now()}_${i}`;
+        await saveMediaDoc(mediaId, entry);
+        updatedList.push(mediaId);
+        migratedAny = true;
+      } else if (typeof entry === 'string' && entry.length > 0) {
+        updatedList.push(entry);
+      }
+    }
+    if (migratedAny) parsedState.aboutUs.photos = updatedList;
+  }
+
+  if (migratedAny) {
+    persistState();
+  }
+}
+
+function finishAppBoot(startExternalSyncNow) {
+  hideLoadingOverlay();
+  renderActiveView();
+
+  if (!postBootStarted) {
+    postBootStarted = true;
+    if (!ui.currentUser) {
+      openUserSwitcherModal();
+    } else {
+      checkVotingReminders();
+    }
+
+    if (startExternalSyncNow) {
+      runExternalSync(true);
+    }
+
+    setInterval(() => {
+      if (cloudWriteAllowed) runExternalSync(true);
+    }, 15 * 60 * 1000);
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && cloudWriteAllowed) {
+        runExternalSync(true);
+      }
+    });
+  }
+}
+
+async function initFirebaseLiveSync() {
+  const statusEl = document.getElementById('liveSyncStatus');
+
+  // Sicherheits-Fallback: Falls das Handy komplett offline ist, nach 4,5 Sek. lokal öffnen (Schreibsperre bleibt aktiv!)
+  const offlineFallbackTimer = setTimeout(() => {
+    if (!cloudWriteAllowed) {
+      setLoadingStatus('Keine Cloud-Verbindung – starte Offline-Ansicht...');
+      if (statusEl) statusEl.textContent = 'TSV Sparrieshoop · Offline (Schreibschutz)';
+      finishAppBoot(false);
+    }
+  }, 4500);
+
+  try {
+    setLoadingStatus('Verbinde mit Los Dartos Cloud...');
+    const fbApp = initializeApp(firebaseConfig);
+    auth = getAuth(fbApp);
+    db = getFirestore(fbApp);
+
+    const cred = await signInAnonymously(auth);
+    if (!cred || !cred.user) {
+      throw new Error('Anonyme Anmeldung fehlgeschlagen');
+    }
+    firebaseReady = true;
+
+    // 1. Live-Listener für ausgelagerte Fotos (clubMedia)
+    const mediaColRef = collection(db, 'artifacts', FIREBASE_APP_ID, 'public', 'data', 'clubMedia');
+    onSnapshot(
+      mediaColRef,
+      (snapshot) => {
+        let changed = false;
+        snapshot.docChanges().forEach(change => {
+          const id = change.doc.id;
+          if (change.type === 'removed') {
+            if (mediaCache[id]) {
+              delete mediaCache[id];
+              changed = true;
+            }
+          } else {
+            const data = change.doc.data();
+            if (data && data.dataUrl && mediaCache[id] !== data.dataUrl) {
+              mediaCache[id] = data.dataUrl;
+              changed = true;
+            }
+          }
+        });
+        if (changed) {
+          saveMediaCacheLocal();
+          renderActiveView();
+        }
+      },
+      (err) => console.warn('Media-Snapshot Warnung:', err)
+    );
+
+    // 2. Live-Listener für den Haupt-Vereinsstand (clubState/main)
+    setLoadingStatus('Lade Kader, Spielplan & Pinnwand...');
+    const stateDocRef = doc(db, 'artifacts', FIREBASE_APP_ID, 'public', 'data', 'clubState', 'main');
+    onSnapshot(
+      stateDocRef,
+      async (snap) => {
+        const fromServer = !snap.metadata.fromCache;
+
+        if (!snap.exists()) {
+          if (fromServer) {
+            clearTimeout(offlineFallbackTimer);
+            cloudWriteAllowed = true;
+            if (statusEl) statusEl.textContent = 'TSV Sparrieshoop · Live-Sync aktiv';
+            persistState();
+            finishAppBoot(true);
+          }
+          return;
+        }
+
+        const remoteData = snap.data();
+        if (!remoteData || !remoteData.payload) return;
+
+        try {
+          const parsed = ensureStateIntegrity(JSON.parse(remoteData.payload));
+          isApplyingRemote = true;
+          const prevPins = appState.pinboard.length;
+          appState = parsed;
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(buildSlimStateForCloud(appState)));
+          } catch (e) {}
+
+          if (cloudWriteAllowed && appState.pinboard.length > prevPins && appState.notifConfig?.enabled && appState.notifConfig?.pinboard) {
+            const newest = appState.pinboard[0];
+            if (newest && newest.author !== ui.currentUser) {
+              triggerAppNotification('📌 Neue Pinnwand-Nachricht', `${newest.author}: ${newest.text.slice(0, 60)}`);
+            }
+          }
+
+          if (fromServer && !cloudWriteAllowed) {
+            clearTimeout(offlineFallbackTimer);
+            cloudWriteAllowed = true;
+            if (statusEl) statusEl.textContent = 'TSV Sparrieshoop · Live-Sync aktiv';
+            finishAppBoot(true);
+            // Falls in alten Daten noch Base64-Fotos im Hauptdokument lagen, jetzt sauber auslagern
+            migrateEmbeddedPhotosIfNeeded(appState);
+          } else {
+            if (!fromServer && !cloudWriteAllowed) {
+              // Cache-Daten schon anzeigen, aber erst nach echtem Server-Abruf schreiben erlauben
+              hideLoadingOverlay();
+            }
+            renderActiveView();
+          }
+        } catch (err) {
+          console.warn('Remote-Parsing Fehler:', err);
+        } finally {
+          isApplyingRemote = false;
+        }
+      },
+      (err) => {
+        console.warn('Firestore Snapshot Warnung:', err);
+        clearTimeout(offlineFallbackTimer);
+        if (statusEl) statusEl.textContent = 'TSV Sparrieshoop · Offline (Schreibschutz)';
+        finishAppBoot(false);
+      }
+    );
+  } catch (err) {
+    console.warn('Firebase Init Fallback auf Lokal:', err);
+    clearTimeout(offlineFallbackTimer);
+    if (statusEl) statusEl.textContent = 'TSV Sparrieshoop · Lokal aktiv';
+    finishAppBoot(false);
+  }
+}
+
+function persistState() {
+  const slimState = buildSlimStateForCloud(appState);
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(slimState));
+  } catch (e) {}
+
+  // SCHREIBSPERRE: Erst in die Cloud schreiben, wenn der erste echte Server-Abruf fertig ist!
+  if (!firebaseReady || !db || !auth?.currentUser || !cloudWriteAllowed || isApplyingRemote) {
+    return;
+  }
+
+  const stateDocRef = doc(db, 'artifacts', FIREBASE_APP_ID, 'public', 'data', 'clubState', 'main');
+  const payloadStr = JSON.stringify(slimState);
+
+  if (payloadStr.length > 900000) {
+    showToast('Warnung: Datenpaket sehr groß! Bitte alte Fotos/Verläufe prüfen.');
+  }
+
+  setDoc(stateDocRef, {
+    updatedAt: new Date().toISOString(),
+    updatedBy: ui.currentUser || 'unbekannt',
+    payload: payloadStr
+  }).catch(err => {
+    console.warn('Firestore Schreibfehler:', err);
+    showToast('Speicherfehler in der Cloud – bitte Netz prüfen');
+  });
+}
+
+/* ============================================================================
+   BILD-KOMPRIMIERUNG (FÜR KADER- & ÜBER-UNS-FOTOS)
+   ============================================================================ */
+function compressImageFile(file, maxDim = 260, quality = 0.74) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        let w = img.width;
+        let h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w > h) {
+            h = Math.round((h * maxDim) / w);
+            w = maxDim;
+          } else {
+            w = Math.round((w * maxDim) / h);
+            h = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = reject;
+      img.src = ev.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+/* ============================================================================
+   EXTERNE LIGEN-SYNCHRONISIERUNG (GITHUB DATA.JSON)
+   ============================================================================ */
+async function runExternalSync(silent = true) {
+  if (ui.isSyncingExternal) return;
+  const url = (appState.syncConfig?.url || DEFAULT_SYNC_URL).trim();
+  if (!url) return;
+
+  ui.isSyncingExternal = true;
+  const iconEl = document.getElementById('headerSyncIcon');
+  if (iconEl) iconEl.classList.add('spinning');
+
+  try {
+    const res = await fetch(url + '?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+
+    if (data.hhedl && Array.isArray(data.hhedl.table) && data.hhedl.table.length > 0) {
+      appState.tableHhedl = data.hhedl.table.map((r, i) => ({
+        rank: r.rank || (i + 1),
+        team: r.team || '',
+        games: Number(r.games || 0),
+        wins: Number(r.wins || 0),
+        draws: Number(r.draws || 0),
+        losses: Number(r.losses || 0),
+        points: Number(r.points || 0),
+        diff: r.diff || ''
+      }));
+    }
+
+    if (data.edel && Array.isArray(data.edel.table) && data.edel.table.length > 0) {
+      appState.tableEdel = data.edel.table.map((r, i) => {
+        let pts = Number(r.points);
+        if (Array.isArray(r.raw)) {
+          const validNums = r.raw
+            .map(x => String(x).trim())
+            .filter(s => s && !s.includes(':') && !s.includes('/'))
+            .map(s => parseInt(s.replace(/[^\d-]/g, ''), 10))
+            .filter(n => !isNaN(n));
+          if (validNums.length > 0) pts = validNums[validNums.length - 1];
+        }
+        return {
+          rank: r.rank || (i + 1),
+          team: r.team || '',
+          games: Number(r.games || 0),
+          points: isNaN(pts) ? 0 : pts
+        };
+      });
+    }
+
+    const incoming = [
+      ...(data.hhedl?.matches || []).map(m => ({ ...m, league: 'hhedl' })),
+      ...(data.edel?.matches || []).map(m => ({ ...m, league: 'edel' }))
+    ];
+
+    incoming.forEach(m => {
+      if (!m.date) return;
+      const oppClean = (m.opponent || '').trim();
+      if (!oppClean || oppClean.toLowerCase().includes('platzhalter') || oppClean.toLowerCase().includes('edel-gegner')) return;
+
+      const existing = appState.events.find(e =>
+        e.id === m.id || (e.league === m.league && e.date === m.date && e.opponent === oppClean)
+      );
+      if (existing) {
+        if (m.score) existing.score = m.score;
+        if (m.time) existing.time = m.time;
+        if (typeof m.isHome === 'boolean') existing.isHome = m.isHome;
+      } else {
+        appState.events.push({
+          id: m.id || `ev-${m.league}-${m.date}-${Math.random().toString(36).slice(2, 6)}`,
+          league: m.league,
+          date: m.date,
+          time: m.time || '19:30',
+          opponent: oppClean,
+          isHome: typeof m.isHome === 'boolean' ? m.isHome : true,
+          score: m.score || '',
+          votes: {},
+          comments: []
+        });
+      }
+    });
+
+    cleanupLegacyPlaceholders(appState);
+    appState.syncConfig.lastSync = new Date().toISOString();
+    persistState();
+    renderActiveView();
+    checkVotingReminders();
+    if (!silent) showToast('Spielplan & Tabellen aktualisiert!');
+  } catch (err) {
+    if (!silent) showToast('Sync-Hinweis: ' + err.message);
+  } finally {
+    ui.isSyncingExternal = false;
+    if (iconEl) iconEl.classList.remove('spinning');
+  }
+}
+
+function manualSyncNow() {
+  runExternalSync(false);
+}
+
+/* ============================================================================
+   BENACHRICHTIGUNGEN & ABSTIMMUNGS-ERINNERUNG
+   ============================================================================ */
+function triggerAppNotification(title, body) {
+  showToast(`${title}: ${body}`);
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try {
+      new Notification(title, { body });
+    } catch (e) {}
+  }
+}
+
+function getOpenReminderEvents() {
+  const cfg = appState.notifConfig || {};
+  if (!cfg.enabled || !cfg.reminderEnabled || !ui.currentUser) return [];
+  const me = getCurrentPlayerObj();
+  const today = offsetISO(0);
+  const limitDate = offsetISO(Number(cfg.reminderDays || 3));
+
+  return appState.events.filter(ev => {
+    if (!ev.date || ev.date < today || ev.date > limitDate) return false;
+    if (ev.score) return false;
+    if (ev.league === 'edel' && me && !me.isEdel) return false;
+    const myVote = ev.votes ? ev.votes[ui.currentUser] : '';
+    return !myVote;
+  });
+}
+
+function checkVotingReminders(forceNotify = false) {
+  const openEvents = getOpenReminderEvents();
+  const dot = document.getElementById('headerNotifDot');
+  if (dot) dot.classList.toggle('hidden', openEvents.length === 0);
+
+  if (openEvents.length === 0) {
+    if (forceNotify) showToast('Alle anstehenden Spiele sind bereits abgestimmt! 🎯');
+    return;
+  }
+
+  const today = offsetISO(0);
+  if (forceNotify || appState.notifConfig.lastReminderDate !== today) {
+    appState.notifConfig.lastReminderDate = today;
+    persistState();
+    const nextEv = openEvents.sort((a, b) => a.date.localeCompare(b.date))[0];
+    triggerAppNotification(
+      '⏰ Abstimmung offen',
+      `Bitte noch für ${fmtDate(nextEv.date)} vs. ${nextEv.opponent} abstimmen!`
+    );
+  }
+}
+
+function openNotificationModal() {
+  const cfg = appState.notifConfig;
+  const perm = ('Notification' in window) ? Notification.permission : 'unsupported';
+  openModal(`
+    <h3 style="margin:0 0 10px;">🔔 Benachrichtigungen &amp; Erinnerung</h3>
+    <div style="display:grid; gap:10px;">
+      <label class="drink-row" style="cursor:pointer;">
+        <span><strong>Benachrichtigungen aktivieren</strong></span>
+        <input type="checkbox" ${cfg.enabled ? 'checked' : ''} onchange="updateNotifSetting('enabled', this.checked)" style="width:20px; height:20px; accent-color:var(--gold);" />
+      </label>
+      <label class="drink-row" style="cursor:pointer;">
+        <span>📌 Neue Pinnwand-Einträge</span>
+        <input type="checkbox" ${cfg.pinboard ? 'checked' : ''} onchange="updateNotifSetting('pinboard', this.checked)" style="width:20px; height:20px; accent-color:var(--gold);" />
+      </label>
+      <label class="drink-row" style="cursor:pointer;">
+        <span>🎯 Neue Spiel-Abstimmungen</span>
+        <input type="checkbox" ${cfg.votes ? 'checked' : ''} onchange="updateNotifSetting('votes', this.checked)" style="width:20px; height:20px; accent-color:var(--gold);" />
+      </label>
+      <div class="tourney-box" style="margin:0;">
+        <label style="display:flex; justify-content:space-between; align-items:center; cursor:pointer; margin-bottom:8px;">
+          <span><strong>⏰ Abstimmungs-Erinnerung</strong></span>
+          <input type="checkbox" ${cfg.reminderEnabled ? 'checked' : ''} onchange="updateNotifSetting('reminderEnabled', this.checked)" style="width:20px; height:20px; accent-color:var(--gold);" />
+        </label>
+        <label class="field-label" for="notif-days">Erinnerung ab wie vielen Tagen vor dem Spiel?</label>
+        <select id="notif-days" onchange="updateNotifSetting('reminderDays', parseInt(this.value, 10))">
+          ${[1, 2, 3, 4, 5, 7, 10, 14, 21, 30].map(d => `<option value="${d}" ${Number(cfg.reminderDays) === d ? 'selected' : ''}>${d} ${d === 1 ? 'Tag' : 'Tage'} vorher</option>`).join('')}
+        </select>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        ${perm === 'default' ? `<button type="button" class="btn btn-green btn-sm" onclick="requestBrowserNotifPermission()">📲 Browser-Mitteilungen erlauben</button>` : ''}
+        <button type="button" class="btn btn-ghost btn-sm" onclick="checkVotingReminders(true)">⏰ Spiele jetzt prüfen</button>
+      </div>
+      <div style="display:flex; justify-content:flex-end; margin-top:4px;">
+        <button type="button" class="btn btn-gold" onclick="closeModal()">Fertig</button>
+      </div>
+    </div>
+  `);
+}
+
+function updateNotifSetting(key, val) {
+  appState.notifConfig[key] = val;
+  persistState();
+  renderHome();
+}
+
+async function requestBrowserNotifPermission() {
+  if (!('Notification' in window)) return;
+  const res = await Notification.requestPermission();
+  showToast(res === 'granted' ? 'Browser-Benachrichtigungen aktiviert!' : 'Nicht erlaubt');
+  openNotificationModal();
+}
+
+/* ============================================================================
+   USER LOGIN & PROFIL-WECHSEL
+   ============================================================================ */
+function updateHeaderUserBadge() {
+  const btn = document.getElementById('headerUserBtn');
+  if (!btn) return;
+  if (!ui.currentUser) {
+    btn.textContent = '👤 Wer bist du?';
+  } else {
+    const first = ui.currentUser.split(' ')[0];
+    btn.textContent = (isCurrentUserAdmin() ? '🛡️ ' : '👤 ') + first;
+  }
+}
+
+function openUserSwitcherModal() {
+  openModal(`
+    <h3 style="margin:0 0 6px;">🎯 Wer bist du?</h3>
+    <p style="font-size:0.84rem; color:var(--text-muted); margin:0 0 12px;">
+      Wähle deinen Namen aus dem Kader von <strong>Los Dartos</strong>, um abzustimmen und auf der Pinnwand zu schreiben.
+    </p>
+    <div class="player-grid" style="margin-bottom:12px;">
+      ${appState.players.map(p => {
+        const photoSrc = getPlayerPhotoSrc(p);
+        return `
+          <button type="button" class="player-tile home-tile" style="${ui.currentUser === p.name ? 'border-color:var(--gold); background:var(--gold-bg);' : ''}" onclick="selectCurrentUser('${esc(p.name).replace(/'/g, "\\'")}')">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <div class="avatar home">${photoSrc ? `<img src="${photoSrc}" alt="" />` : initials(p.name)}</div>
+              <div>
+                <div style="font-weight:800; font-size:0.86rem;">${esc(p.name)}</div>
+                <div style="font-size:0.7rem; color:var(--text-muted);">${p.isAdmin ? '🛡️ Admin' : (p.isEdel ? 'HHEDL & EDEL' : 'HHEDL')}</div>
+              </div>
+            </div>
+          </button>
+        `;
+      }).join('')}
+    </div>
+    ${ui.currentUser ? `<div style="display:flex; justify-content:flex-end;"><button type="button" class="btn btn-ghost btn-sm" onclick="closeModal()">Schließen</button></div>` : ''}
+  `);
+}
+
+function selectCurrentUser(name) {
+  ui.currentUser = name;
+  try {
+    localStorage.setItem(USER_STORAGE_KEY, name);
+  } catch (e) {}
+  updateHeaderUserBadge();
+  closeModal();
+  renderActiveView();
+  checkVotingReminders();
+  showToast(`Willkommen, ${name.split(' ')[0]}! 🎯`);
+}
+
+/* ============================================================================
+   LONG-PRESS DRAG & DROP REORDERING (HOME, KADER & KASSE)
+   ============================================================================ */
+let dragContext = null;
+
+function attachLongPressReorder(el, contextType, index) {
+  let timer = null;
+  let startX = 0;
+  let startY = 0;
+
+  const clearTimer = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  el.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button, input, select, textarea, label')) return;
+    startX = e.clientX;
+    startY = e.clientY;
+    timer = setTimeout(() => {
+      dragContext = { type: contextType, fromIndex: index, overIndex: index };
+      el.classList.add('is-dragging');
+      if (navigator.vibrate) navigator.vibrate(25);
+      showToast('Kachel ziehen zum Verschieben...');
+    }, 360);
+  });
+
+  el.addEventListener('pointermove', (e) => {
+    if (!dragContext) {
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) clearTimer();
+      return;
+    }
+    e.preventDefault();
+    const target = document.elementFromPoint(e.clientX, e.clientY)?.closest(`[data-reorder-type="${contextType}"]`);
+    document.querySelectorAll('.drag-target').forEach(node => node.classList.remove('drag-target'));
+    if (target) {
+      const toIdx = parseInt(target.dataset.reorderIdx, 10);
+      if (!isNaN(toIdx)) {
+        dragContext.overIndex = toIdx;
+        if (toIdx !== dragContext.fromIndex) target.classList.add('drag-target');
+      }
+    }
+  });
+
+  const finishDrag = () => {
+    clearTimer();
+    if (!dragContext) return;
+    const { type, fromIndex, overIndex } = dragContext;
+    dragContext = null;
+    document.querySelectorAll('.is-dragging, .drag-target').forEach(node => {
+      node.classList.remove('is-dragging', 'drag-target');
+    });
+
+    if (fromIndex !== overIndex && overIndex >= 0) {
+      if (type === 'home') {
+        const arr = appState.homeCardOrder;
+        const [moved] = arr.splice(fromIndex, 1);
+        arr.splice(overIndex, 0, moved);
+        persistState();
+        renderHome();
+      } else if (type === 'kader') {
+        const arr = appState.players;
+        const [moved] = arr.splice(fromIndex, 1);
+        arr.splice(overIndex, 0, moved);
+        persistState();
+        renderKader();
+      } else if (type === 'kasse') {
+        const arr = appState.kasse.attendees;
+        const [moved] = arr.splice(fromIndex, 1);
+        arr.splice(overIndex, 0, moved);
+        persistState();
+        renderKasse();
+      }
+      showToast('Reihenfolge gespeichert');
+    }
+  };
+
+  el.addEventListener('pointerup', finishDrag);
+  el.addEventListener('pointercancel', finishDrag);
+}
+
+/* ============================================================================
+   TURNIER-MODUL INITIALISIEREN
+   ============================================================================ */
+const turnierModule = createTurnierModule({
+  getState: () => appState,
+  ui,
+  persistState,
+  esc,
+  fmtDate,
+  offsetISO,
+  showToast,
+  openModal,
+  closeModal
+});
+
+/* ============================================================================
+   NAVIGATION & VIEW-STEUERUNG
+   ============================================================================ */
+function switchView(viewName) {
+  ui.view = viewName;
+  ['home', 'spielplan', 'kader', 'turnier', 'kasse'].forEach(v => {
+    document.getElementById('view-' + v).classList.toggle('hidden', v !== viewName);
+  });
+  document.querySelectorAll('.bnav-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.view === viewName);
+  });
+  document.getElementById('appScrollRoot').scrollTop = 0;
+  renderActiveView();
+}
+
+function renderActiveView() {
+  updateHeaderUserBadge();
+  if (ui.view === 'home') renderHome();
+  else if (ui.view === 'spielplan') renderSpielplan();
+  else if (ui.view === 'kader') renderKader();
+  else if (ui.view === 'turnier') turnierModule.renderTurnier();
+  else if (ui.view === 'kasse') renderKasse();
+}
+
+/* ============================================================================
+   TAB 1: HOME (BEGRÜSSUNG, PLATZIERUNG, SPIELE, PINNWAND, ÜBER UNS)
+   ============================================================================ */
+function renderHome() {
+  const firstName = ui.currentUser ? ui.currentUser.split(' ')[0] : 'Dartfreund';
+  document.getElementById('home-greeting').textContent = `Hallo ${firstName}! 🎯`;
+
+  const hhedlRow = (appState.tableHhedl || []).find(r => (r.team || '').toLowerCase().includes('los dartos'));
+  const edelRow = (appState.tableEdel || []).find(r => (r.team || '').toLowerCase().includes('los dartos'));
+
+  document.getElementById('home-rank-badges').innerHTML = `
+    <button type="button" class="rank-pill" onclick="switchView('spielplan'); setScheduleSubView('table');">
+      <span class="rank-pill-label">🎯 HHEDL · 3A</span>
+      <span class="rank-pill-val">${hhedlRow ? `Platz ${hhedlRow.rank} (${hhedlRow.points} Pkt)` : 'Tabelle öffnen'}</span>
+    </button>
+    <button type="button" class="rank-pill" onclick="switchView('spielplan'); setScheduleSubView('table');">
+      <span class="rank-pill-label">🏆 EDEL</span>
+      <span class="rank-pill-val">${edelRow ? `Platz ${edelRow.rank} (${edelRow.points} Pkt)` : 'Tabelle öffnen'}</span>
+    </button>
+  `;
+
+  const openReminders = getOpenReminderEvents();
+  const remWrap = document.getElementById('home-reminder-banner');
+  if (openReminders.length > 0) {
+    const ev = openReminders.sort((a, b) => a.date.localeCompare(b.date))[0];
+    remWrap.innerHTML = `
+      <div class="card" style="border-color:var(--gold); background:var(--gold-bg); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+        <div>
+          <div style="font-weight:900; color:var(--gold-bright); font-size:0.86rem;">⏰ Abstimmung offen (${openReminders.length})</div>
+          <div style="font-size:0.82rem;">${fmtDate(ev.date)} vs. <strong>${esc(ev.opponent)}</strong> (${ev.league.toUpperCase()})</div>
+        </div>
+        <button type="button" class="btn btn-gold btn-sm" onclick="switchView('spielplan')">Jetzt abstimmen</button>
+      </div>
+    `;
+  } else {
+    remWrap.innerHTML = '';
+  }
+
+  const container = document.getElementById('home-cards-container');
+  container.innerHTML = '';
+  const today = offsetISO(0);
+  const upcoming = appState.events
+    .filter(e => e.date >= today && !e.score)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 3);
+
+  const admin = isCurrentUserAdmin();
+
+  appState.homeCardOrder.forEach((cardKey, idx) => {
+    const cardEl = document.createElement('div');
+    cardEl.className = 'card';
+    cardEl.dataset.reorderType = 'home';
+    cardEl.dataset.reorderIdx = String(idx);
+
+    if (cardKey === 'games') {
+      cardEl.innerHTML = `
+        <h2 class="card-title">
+          <span>📅 Nächste Spiele</span>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="switchView('spielplan')">Alle Spiele →</button>
+        </h2>
+        ${upcoming.length === 0
+          ? '<div style="font-size:0.84rem; color:var(--text-muted);">Keine anstehenden Spiele eingetragen. Tippe oben auf 🔄 zum Aktualisieren.</div>'
+          : upcoming.map(ev => renderEventCardHtml(ev, false)).join('')}
+      `;
+    } else if (cardKey === 'pinboard') {
+      cardEl.innerHTML = `
+        <h2 class="card-title">
+          <span>📌 Mannschafts-Pinnwand</span>
+          <span class="badge badge-muted">${appState.pinboard.length}</span>
+        </h2>
+        <div style="display:flex; gap:6px; margin-bottom:10px;">
+          <input type="text" id="home-pin-input" placeholder="Nachricht an die Mannschaft..." onkeydown="if(event.key==='Enter') addPinboardPost()" />
+          <button type="button" class="btn btn-green" onclick="addPinboardPost()">Senden</button>
+        </div>
+        ${appState.pinboard.length === 0
+          ? '<div style="font-size:0.82rem; color:var(--text-muted);">Noch keine Pinnwand-Einträge vorhanden.</div>'
+          : appState.pinboard.slice(0, 8).map(post => `
+            <div class="pin-post">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+                <strong style="font-size:0.82rem; color:var(--gold);">${esc(post.author)}</strong>
+                <div style="display:flex; align-items:center; gap:6px;">
+                  <span style="font-size:0.7rem; color:var(--text-dim);">${esc(post.timeLabel || '')}</span>
+                  ${(admin || post.author === ui.currentUser)
+                    ? `<button type="button" class="btn btn-red btn-sm" style="min-height:24px; padding:1px 6px;" onclick="deletePinboardPost('${post.id}')">✕</button>`
+                    : ''}
+                </div>
+              </div>
+              <div style="font-size:0.88rem; white-space:pre-line;">${esc(post.text)}</div>
+            </div>
+          `).join('')}
+      `;
+    } else if (cardKey === 'about') {
+      const photos = (appState.aboutUs?.photos || [])
+        .map((entry, pIdx) => ({ entry, pIdx, src: getAboutPhotoSrc(entry) }))
+        .filter(item => item.src);
+      cardEl.innerHTML = `
+        <h2 class="card-title">
+          <span>🎯 Über uns – Los Dartos</span>
+          ${admin ? `
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-ghost btn-sm" onclick="openEditAboutModal()">✏️ Text</button>
+              <label class="btn btn-gold btn-sm" style="cursor:pointer;">
+                📷 Foto
+                <input type="file" accept="image/*" style="display:none;" onchange="uploadAboutPhoto(event)" />
+              </label>
+            </div>
+          ` : ''}
+        </h2>
+        <p style="margin:0; font-size:0.86rem; color:var(--text-muted); white-space:pre-line;">${esc(appState.aboutUs?.text || '')}</p>
+        ${photos.length > 0 ? `
+          <div class="about-photo-grid">
+            ${photos.map(item => `
+              <div class="about-photo-item">
+                <img src="${item.src}" alt="Los Dartos Foto" />
+                ${admin ? `<button type="button" class="btn btn-red-solid btn-sm" style="position:absolute; top:4px; right:4px; min-height:26px; padding:2px 7px;" onclick="deleteAboutPhoto(${item.pIdx})">✕</button>` : ''}
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      `;
+    }
+
+    attachLongPressReorder(cardEl, 'home', idx);
+    container.appendChild(cardEl);
+  });
+}
+
+function addPinboardPost() {
+  if (!ui.currentUser) {
+    openUserSwitcherModal();
+    return;
+  }
+  const inp = document.getElementById('home-pin-input');
+  const text = (inp.value || '').trim();
+  if (!text) return;
+
+  const now = new Date();
+  const timeLabel = `${fmtDate(offsetISO(0))} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  appState.pinboard.unshift({
+    id: 'pin-' + Date.now(),
+    author: ui.currentUser,
+    text,
+    timeLabel,
+    userCreated: true
+  });
+  inp.value = '';
+  persistState();
+  renderHome();
+  showToast('Auf der Pinnwand veröffentlicht!');
+}
+
+function deletePinboardPost(id) {
+  appState.pinboard = appState.pinboard.filter(p => p.id !== id);
+  persistState();
+  renderHome();
+}
+
+function openEditAboutModal() {
+  if (!isCurrentUserAdmin()) return;
+  openModal(`
+    <h3 style="margin:0 0 10px;">✏️ „Über uns“-Text bearbeiten</h3>
+    <textarea id="about-edit-textarea" rows="5">${esc(appState.aboutUs?.text || '')}</textarea>
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
+      <button type="button" class="btn btn-ghost" onclick="closeModal()">Abbrechen</button>
+      <button type="button" class="btn btn-gold" onclick="saveAboutText()">Speichern</button>
+    </div>
+  `);
+}
+
+function saveAboutText() {
+  appState.aboutUs.text = document.getElementById('about-edit-textarea').value.trim();
+  persistState();
+  closeModal();
+  renderHome();
+  showToast('Über-uns-Text gespeichert');
+}
+
+async function uploadAboutPhoto(event) {
+  if (!isCurrentUserAdmin()) return;
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    if (!Array.isArray(appState.aboutUs.photos)) appState.aboutUs.photos = [];
+    if (appState.aboutUs.photos.length >= 6) {
+      showToast('Maximal 6 Fotos im „Über uns“-Bereich möglich');
+      return;
+    }
+    const compressed = await compressImageFile(file, 480, 0.72);
+    const mediaId = 'about_' + Date.now();
+    await saveMediaDoc(mediaId, compressed);
+    appState.aboutUs.photos.push(mediaId);
+    persistState();
+    renderHome();
+    showToast('Foto sicher in der Cloud gespeichert!');
+  } catch (e) {
+    showToast('Foto konnte nicht verarbeitet werden');
+  }
+}
+
+async function deleteAboutPhoto(idx) {
+  if (!isCurrentUserAdmin()) return;
+  const [removed] = appState.aboutUs.photos.splice(idx, 1);
+  if (typeof removed === 'string' && !removed.startsWith('data:')) {
+    await deleteMediaDoc(removed);
+  }
+  persistState();
+  renderHome();
+}
+
+/* ============================================================================
+   TAB 2: SPIELPLAN, ABSTIMMUNGEN & TABELLE
+   ============================================================================ */
+function setScheduleSubView(sub) {
+  ui.scheduleSubView = sub;
+  renderSpielplan();
+}
+
+function setLeagueFilter(lg) {
+  ui.leagueFilter = lg;
+  renderSpielplan();
+}
+
+function castVote(eventId, status) {
+  if (!ui.currentUser) {
+    openUserSwitcherModal();
+    return;
+  }
+  const ev = appState.events.find(e => e.id === eventId);
+  if (!ev) return;
+  if (!ev.votes) ev.votes = {};
+  if (ev.votes[ui.currentUser] === status) {
+    delete ev.votes[ui.currentUser];
+  } else {
+    ev.votes[ui.currentUser] = status;
+  }
+  persistState();
+  renderActiveView();
+  checkVotingReminders();
+  showToast('Abstimmung gespeichert');
+}
+
+function toggleEventExpand(eventId) {
+  ui.expandedEvents[eventId] = !ui.expandedEvents[eventId];
+  renderActiveView();
+}
+
+function addEventComment(eventId) {
+  if (!ui.currentUser) {
+    openUserSwitcherModal();
+    return;
+  }
+  const inp = document.getElementById('ev-comm-' + eventId);
+  const text = (inp?.value || '').trim();
+  if (!text) return;
+  const ev = appState.events.find(e => e.id === eventId);
+  if (!ev) return;
+  if (!Array.isArray(ev.comments)) ev.comments = [];
+  ev.comments.push({ author: ui.currentUser, text });
+  inp.value = '';
+  persistState();
+  renderActiveView();
+}
+
+function renderEventCardHtml(ev, allowExpand = true) {
+  const votes = ev.votes || {};
+  const yesList = Object.entries(votes).filter(([, v]) => v === 'yes').map(([k]) => k);
+  const maybeList = Object.entries(votes).filter(([, v]) => v === 'maybe').map(([k]) => k);
+  const noList = Object.entries(votes).filter(([, v]) => v === 'no').map(([k]) => k);
+  const myVote = ui.currentUser ? (votes[ui.currentUser] || '') : '';
+  const expanded = Boolean(ui.expandedEvents[ev.id]);
+  const admin = isCurrentUserAdmin();
+
+  return `
+    <div class="event-card">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+        <div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span class="badge ${ev.league === 'edel' ? 'badge-gold' : 'badge-green'}">${ev.league === 'edel' ? 'EDEL' : 'HHEDL'}</span>
+            <span class="badge badge-muted">${ev.isHome ? '🏠 Heim' : '🚌 Auswärts'}</span>
+            <span style="font-size:0.78rem; color:var(--text-muted); font-weight:700;">${fmtDate(ev.date)} · ${esc(ev.time || '19:30')}</span>
+          </div>
+          <div style="font-weight:900; font-size:0.98rem; margin-top:4px;">
+            ${ev.isHome ? `Los Dartos vs. ${esc(ev.opponent)}` : `${esc(ev.opponent)} vs. Los Dartos`}
+          </div>
+        </div>
+        <div style="text-align:right;">
+          ${ev.score ? `<span class="badge badge-gold" style="font-size:0.84rem;">${esc(ev.score)}</span>` : ''}
+          ${admin ? `<button type="button" class="btn btn-ghost btn-sm" style="margin-top:4px;" onclick="openEditEventModal('${ev.id}')">⚙️</button>` : ''}
+        </div>
+      </div>
+
+      <div class="vote-row">
+        <button type="button" class="vote-btn ${myVote === 'yes' ? 'active-yes' : ''}" onclick="castVote('${ev.id}', 'yes')">✓ Dabei (${yesList.length})</button>
+        <button type="button" class="vote-btn ${myVote === 'maybe' ? 'active-maybe' : ''}" onclick="castVote('${ev.id}', 'maybe')">? Unsicher (${maybeList.length})</button>
+        <button type="button" class="vote-btn ${myVote === 'no' ? 'active-no' : ''}" onclick="castVote('${ev.id}', 'no')">✕ Raus (${noList.length})</button>
+      </div>
+
+      ${allowExpand ? `
+        <div style="margin-top:8px; display:flex; justify-content:space-between; align-items:center;">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="toggleEventExpand('${ev.id}')">
+            ${expanded ? '▲ Details ausblenden' : `▼ Teilnehmer & Kommentare (${(ev.comments || []).length})`}
+          </button>
+        </div>
+        ${expanded ? `
+          <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--border); font-size:0.8rem;">
+            <div style="margin-bottom:4px;"><strong style="color:#86efac;">Dabei:</strong> ${yesList.length ? esc(yesList.join(', ')) : '–'}</div>
+            <div style="margin-bottom:4px;"><strong style="color:var(--gold);">Unsicher:</strong> ${maybeList.length ? esc(maybeList.join(', ')) : '–'}</div>
+            <div style="margin-bottom:8px;"><strong style="color:#fca5a5;">Raus:</strong> ${noList.length ? esc(noList.join(', ')) : '–'}</div>
+            ${(ev.comments || []).map(c => `<div style="margin-bottom:4px;"><strong>${esc(c.author)}:</strong> ${esc(c.text)}</div>`).join('')}
+            <div style="display:flex; gap:6px; margin-top:6px;">
+              <input type="text" id="ev-comm-${ev.id}" placeholder="Kommentar (z. B. Fahrgemeinschaft)..." onkeydown="if(event.key==='Enter') addEventComment('${ev.id}')" />
+              <button type="button" class="btn btn-green btn-sm" onclick="addEventComment('${ev.id}')">+</button>
+            </div>
+          </div>
+        ` : ''}
+      ` : ''}
+    </div>
+  `;
+}
+
+function renderSpielplan() {
+  document.getElementById('sp-sub-schedule').className = 'seg-btn ' + (ui.scheduleSubView === 'schedule' ? 'active' : '');
+  document.getElementById('sp-sub-table').className = 'seg-btn ' + (ui.scheduleSubView === 'table' ? 'active' : '');
+
+  ['all', 'hhedl', 'edel'].forEach(lg => {
+    const el = document.getElementById('lg-filter-' + lg);
+    if (el) el.className = 'chip ' + (ui.leagueFilter === lg ? 'selected' : '');
+  });
+
+  const adminControls = document.getElementById('sp-admin-controls');
+  adminControls.innerHTML = isCurrentUserAdmin()
+    ? `<button type="button" class="btn btn-gold btn-sm" onclick="openEditEventModal('')">+ Spiel</button>`
+    : '';
+
+  const body = document.getElementById('spielplan-body');
+
+  if (ui.scheduleSubView === 'schedule') {
+    const filtered = appState.events
+      .filter(e => ui.leagueFilter === 'all' || e.league === ui.leagueFilter)
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    body.innerHTML = filtered.length === 0
+      ? `<div class="card" style="text-align:center; color:var(--text-muted);">Keine Spiele in dieser Auswahl vorhanden.</div>`
+      : filtered.map(ev => renderEventCardHtml(ev, true)).join('');
+  } else {
+    let html = '';
+
+    if (ui.leagueFilter === 'all' || ui.leagueFilter === 'hhedl') {
+      html += `
+        <div class="card">
+          <h2 class="card-title"><span>🎯 Tabelle – HHEDL Staffel 3A</span></h2>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>#</th><th>Mannschaft</th><th class="num">Sp</th><th class="num">S/U/N</th><th class="num">Pkt</th></tr></thead>
+              <tbody>
+                ${(appState.tableHhedl || []).length === 0
+                  ? '<tr><td colspan="5">Noch keine Tabellendaten geladen.</td></tr>'
+                  : appState.tableHhedl.map(r => {
+                      const isUs = (r.team || '').toLowerCase().includes('los dartos');
+                      return `<tr style="${isUs ? 'background:var(--green-bg); font-weight:800;' : ''}">
+                        <td>${r.rank}.</td>
+                        <td>${isUs ? '🎯 ' : ''}${esc(r.team)}</td>
+                        <td class="num">${r.games}</td>
+                        <td class="num">${r.wins}/${r.draws}/${r.losses}</td>
+                        <td class="num" style="color:var(--gold); font-weight:900;">${r.points}</td>
+                      </tr>`;
+                    }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    if (ui.leagueFilter === 'all' || ui.leagueFilter === 'edel') {
+      html += `
+        <div class="card">
+          <h2 class="card-title"><span>🏆 Tabelle – EDEL</span></h2>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>#</th><th>Mannschaft</th><th class="num">Sp</th><th class="num">Punkte</th></tr></thead>
+              <tbody>
+                ${(appState.tableEdel || []).length === 0
+                  ? '<tr><td colspan="4">Noch keine EDEL-Tabellendaten geladen.</td></tr>'
+                  : appState.tableEdel.map(r => {
+                      const isUs = (r.team || '').toLowerCase().includes('los dartos');
+                      return `<tr style="${isUs ? 'background:var(--gold-bg); font-weight:800;' : ''}">
+                        <td>${r.rank}.</td>
+                        <td>${isUs ? '🏆 ' : ''}${esc(r.team)}</td>
+                        <td class="num">${r.games}</td>
+                        <td class="num" style="color:var(--gold); font-weight:900;">${r.points}</td>
+                      </tr>`;
+                    }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    if (isCurrentUserAdmin()) {
+      html += `
+        <div class="card">
+          <h2 class="card-title"><span>⚙️ Admin: Sync-Quelle</span></h2>
+          <label class="field-label" for="admin-sync-url">GitHub data.json URL</label>
+          <div style="display:flex; gap:8px;">
+            <input type="text" id="admin-sync-url" value="${esc(appState.syncConfig?.url || DEFAULT_SYNC_URL)}" />
+            <button type="button" class="btn btn-green" onclick="saveSyncUrl()">Speichern</button>
+          </div>
+        </div>
+      `;
+    }
+
+    body.innerHTML = html;
+  }
+}
+
+function saveSyncUrl() {
+  const val = document.getElementById('admin-sync-url').value.trim();
+  if (!val) return;
+  appState.syncConfig.url = val;
+  persistState();
+  runExternalSync(false);
+}
+
+function openEditEventModal(eventId) {
+  if (!isCurrentUserAdmin()) return;
+  const ev = eventId ? appState.events.find(e => e.id === eventId) : {
+    id: 'ev-' + Date.now(),
+    league: 'hhedl',
+    date: offsetISO(7),
+    time: '19:30',
+    opponent: '',
+    isHome: true,
+    score: '',
+    votes: {},
+    comments: []
+  };
+  openModal(`
+    <h3 style="margin:0 0 10px;">${eventId ? 'Spiel bearbeiten' : 'Neues Spiel anlegen'}</h3>
+    <div style="display:grid; gap:10px;">
+      <div class="grid-2">
+        <div>
+          <label class="field-label">Liga</label>
+          <select id="ev-ed-league">
+            <option value="hhedl" ${ev.league === 'hhedl' ? 'selected' : ''}>HHEDL (3A)</option>
+            <option value="edel" ${ev.league === 'edel' ? 'selected' : ''}>EDEL</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label">Ort</label>
+          <select id="ev-ed-home">
+            <option value="true" ${ev.isHome ? 'selected' : ''}>Heimspiel</option>
+            <option value="false" ${!ev.isHome ? 'selected' : ''}>Auswärtsspiel</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div>
+          <label class="field-label">Datum</label>
+          <input type="date" id="ev-ed-date" value="${esc(ev.date)}" />
+        </div>
+        <div>
+          <label class="field-label">Uhrzeit</label>
+          <input type="time" id="ev-ed-time" value="${esc(ev.time || '19:30')}" />
+        </div>
+      </div>
+      <div>
+        <label class="field-label">Gegner</label>
+        <input type="text" id="ev-ed-opp" value="${esc(ev.opponent)}" placeholder="Mannschaftsname..." />
+      </div>
+      <div>
+        <label class="field-label">Ergebnis (leer lassen falls noch offen)</label>
+        <input type="text" id="ev-ed-score" value="${esc(ev.score || '')}" placeholder="z. B. 7:5" />
+      </div>
+      <div style="display:flex; justify-content:space-between; gap:8px; margin-top:6px;">
+        ${eventId ? `<button type="button" class="btn btn-red" onclick="deleteEvent('${ev.id}')">Löschen</button>` : '<span></span>'}
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-ghost" onclick="closeModal()">Abbrechen</button>
+          <button type="button" class="btn btn-gold" onclick="saveEventModal('${ev.id}', ${Boolean(eventId)})">Speichern</button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function saveEventModal(id, isExisting) {
+  const opp = document.getElementById('ev-ed-opp').value.trim();
+  if (!opp) {
+    showToast('Bitte Gegner eingeben');
+    return;
+  }
+  const data = {
+    league: document.getElementById('ev-ed-league').value,
+    isHome: document.getElementById('ev-ed-home').value === 'true',
+    date: document.getElementById('ev-ed-date').value || offsetISO(0),
+    time: document.getElementById('ev-ed-time').value || '19:30',
+    opponent: opp,
+    score: document.getElementById('ev-ed-score').value.trim()
+  };
+  if (isExisting) {
+    const ev = appState.events.find(e => e.id === id);
+    if (ev) Object.assign(ev, data);
+  } else {
+    appState.events.push({ id, ...data, votes: {}, comments: [] });
+  }
+  persistState();
+  closeModal();
+  renderSpielplan();
+  showToast('Spiel gespeichert');
+}
+
+function deleteEvent(id) {
+  appState.events = appState.events.filter(e => e.id !== id);
+  persistState();
+  closeModal();
+  renderSpielplan();
+  showToast('Spiel gelöscht');
+}
+
+/* ============================================================================
+   TAB 3: KADER (SPIELER-FOTOS AUSGELAGERT, ADMIN-VERGABE, VERSCHIEBEN)
+   ============================================================================ */
+function renderKader() {
+  document.getElementById('kader-count').textContent = appState.players.length;
+  const addBtn = document.getElementById('btn-add-player-admin');
+  if (addBtn) addBtn.classList.toggle('hidden', !isCurrentUserAdmin());
+
+  const grid = document.getElementById('kader-grid');
+  grid.innerHTML = '';
+
+  appState.players.forEach((p, idx) => {
+    const photoSrc = getPlayerPhotoSrc(p);
+    const tile = document.createElement('button');
+    tile.type = 'button';
+    tile.className = 'player-tile home-tile';
+    tile.dataset.reorderType = 'kader';
+    tile.dataset.reorderIdx = String(idx);
+    tile.onclick = () => openPlayerProfileModal(p.id);
+
+    tile.innerHTML = `
+      <div style="display:flex; align-items:center; gap:9px;">
+        <div class="avatar home">${photoSrc ? `<img src="${photoSrc}" alt="" />` : initials(p.name)}</div>
+        <div style="min-width:0;">
+          <div style="font-weight:800; font-size:0.88rem; word-break:break-word;">${esc(p.name)}</div>
+          <div style="font-size:0.7rem; color:var(--text-muted);">${esc(p.nickname || 'Los Dartos')}</div>
+        </div>
+      </div>
+      <div style="display:flex; gap:4px; flex-wrap:wrap;">
+        <span class="badge badge-green">HHEDL</span>
+        ${p.isEdel ? '<span class="badge badge-gold">EDEL</span>' : ''}
+        ${p.isAdmin ? '<span class="badge badge-gold">🛡️ Admin</span>' : ''}
+      </div>
+    `;
+
+    attachLongPressReorder(tile, 'kader', idx);
+    grid.appendChild(tile);
+  });
+}
+
+function openPlayerProfileModal(playerId) {
+  const p = appState.players.find(item => item.id === playerId);
+  if (!p) return;
+  const admin = isCurrentUserAdmin();
+  const isTino = p.name === 'Tino Schierstedt';
+  const photoSrc = getPlayerPhotoSrc(p);
+
+  openModal(`
+    <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
+      <div class="avatar home" style="width:54px; height:54px; font-size:1.1rem;">
+        ${photoSrc ? `<img src="${photoSrc}" alt="" />` : initials(p.name)}
+      </div>
+      <div>
+        <h3 style="margin:0; font-size:1.08rem;">${esc(p.name)}</h3>
+        <div style="font-size:0.78rem; color:var(--gold);">${p.isAdmin ? '🛡️ Vereins-Admin' : 'Spieler · TSV Sparrieshoop'}</div>
+      </div>
+    </div>
+
+    <div style="display:grid; gap:10px;">
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <label class="btn btn-gold btn-sm" style="cursor:pointer;">
+          📷 Bild hochladen
+          <input type="file" accept="image/*" style="display:none;" onchange="uploadPlayerPhoto(event, '${p.id}')" />
+        </label>
+        ${photoSrc ? `<button type="button" class="btn btn-red btn-sm" onclick="removePlayerPhoto('${p.id}')">Foto entfernen</button>` : ''}
+      </div>
+
+      <div>
+        <label class="field-label">Spitzname / Info</label>
+        <input type="text" id="prof-nick" value="${esc(p.nickname || '')}" placeholder="z. B. 24g Darts / Doppel-Experte" />
+      </div>
+
+      <label class="drink-row" style="cursor:pointer;">
+        <span>🏆 Spielt auch in der <strong>EDEL</strong>-Mannschaft</span>
+        <input type="checkbox" id="prof-edel" ${p.isEdel ? 'checked' : ''} style="width:20px; height:20px; accent-color:var(--gold);" />
+      </label>
+
+      ${admin && !isTino ? `
+        <label class="drink-row" style="cursor:pointer; border-color:var(--gold-border);">
+          <span>🛡️ <strong>Admin-Rechte vergeben</strong></span>
+          <input type="checkbox" id="prof-admin" ${p.isAdmin ? 'checked' : ''} style="width:20px; height:20px; accent-color:var(--gold);" />
+        </label>
+      ` : ''}
+
+      <div style="display:flex; justify-content:space-between; gap:8px; margin-top:6px;">
+        ${admin && !isTino ? `<button type="button" class="btn btn-red btn-sm" onclick="deletePlayerFromKader('${p.id}')">Spieler löschen</button>` : '<span></span>'}
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-ghost" onclick="closeModal()">Abbrechen</button>
+          <button type="button" class="btn btn-green" onclick="savePlayerProfile('${p.id}')">Speichern</button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+async function uploadPlayerPhoto(event, playerId) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const p = appState.players.find(item => item.id === playerId);
+  if (!p) return;
+  try {
+    const compressed = await compressImageFile(file, 260, 0.74);
+    const savedOk = await saveMediaDoc('player_' + p.id, compressed);
+    p.photo = ''; // bleibt leer im Hauptdokument
+    openPlayerProfileModal(playerId);
+    renderKader();
+    if (savedOk) showToast('Spielerbild sicher gespeichert!');
+  } catch (e) {
+    showToast('Bild konnte nicht geladen werden');
+  }
+}
+
+async function removePlayerPhoto(playerId) {
+  const p = appState.players.find(item => item.id === playerId);
+  if (!p) return;
+  p.photo = '';
+  await deleteMediaDoc('player_' + p.id);
+  persistState();
+  openPlayerProfileModal(playerId);
+  renderKader();
+  showToast('Foto entfernt');
+}
+
+function savePlayerProfile(playerId) {
+  const p = appState.players.find(item => item.id === playerId);
+  if (!p) return;
+  p.nickname = document.getElementById('prof-nick').value.trim();
+  p.isEdel = document.getElementById('prof-edel').checked;
+  const adminBox = document.getElementById('prof-admin');
+  if (adminBox && isCurrentUserAdmin() && p.name !== 'Tino Schierstedt') {
+    p.isAdmin = adminBox.checked;
+  }
+  persistState();
+  closeModal();
+  renderKader();
+  showToast('Profil gespeichert');
+}
+
+function openAddPlayerModal() {
+  if (!isCurrentUserAdmin()) return;
+  openModal(`
+    <h3 style="margin:0 0 10px;">+ Neuen Spieler in Kader aufnehmen</h3>
+    <input type="text" id="new-kader-player-name" placeholder="Vor- und Nachname..." />
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
+      <button type="button" class="btn btn-ghost" onclick="closeModal()">Abbrechen</button>
+      <button type="button" class="btn btn-gold" onclick="confirmAddKaderPlayer()">Hinzufügen</button>
+    </div>
+  `);
+}
+
+function confirmAddKaderPlayer() {
+  const name = document.getElementById('new-kader-player-name').value.trim();
+  if (!name) return;
+  appState.players.push({
+    id: 'p-' + Date.now(),
+    name,
+    nickname: '',
+    role: 'Spieler',
+    isEdel: false,
+    isAdmin: false,
+    photo: ''
+  });
+  persistState();
+  closeModal();
+  renderKader();
+  showToast(name + ' aufgenommen');
+}
+
+async function deletePlayerFromKader(playerId) {
+  if (!isCurrentUserAdmin()) return;
+  appState.players = appState.players.filter(p => p.id !== playerId);
+  await deleteMediaDoc('player_' + playerId);
+  persistState();
+  closeModal();
+  renderKader();
+  showToast('Spieler entfernt');
+}
+
+/* ============================================================================
+   TAB 5: KASSE (GETRÄNKEABRECHNUNG, TRESEN-PIN NUR FÜR ADMINS)
+   ============================================================================ */
+function calcKasseAttendeeTotal(att) {
+  let sum = 0;
+  for (const [dId, qty] of Object.entries(att.drinks || {})) {
+    const d = appState.kasse.drinks.find(x => x.id === dId);
+    if (d && qty > 0) sum += d.price * qty;
+  }
+  return sum;
+}
+
+function unlockKasse() {
+  const inp = document.getElementById('kasse-pin-input');
+  const entered = (inp?.value || '').trim();
+  if (entered === String(appState.kasse.pin || '1896')) {
+    ui.kasseUnlocked = true;
+    renderKasse();
+    showToast('Tresen-Kasse entsperrt');
+  } else {
+    showToast('Falsche PIN!');
+  }
+}
+
+function lockKasse() {
+  ui.kasseUnlocked = false;
+  renderKasse();
+}
+
+function setKasseSubTab(sub) {
+  ui.kasseSubTab = sub;
+  renderKasse();
+}
+
+function updateKasseDate(val) {
+  appState.kasse.date = val;
+  persistState();
+}
+
+function updateKasseGuestTeam(val) {
+  appState.kasse.guestTeam = val;
+  persistState();
+}
+
+function toggleKasseAttendee(name, isGuest = false, guestTeamName = '') {
+  const idx = appState.kasse.attendees.findIndex(a => a.name === name && a.isGuest === isGuest);
+  if (idx >= 0) {
+    const tot = calcKasseAttendeeTotal(appState.kasse.attendees[idx]);
+    if (tot > 0) {
+      showToast('Spieler hat bereits Getränke gebucht!');
+      return;
+    }
+    appState.kasse.attendees.splice(idx, 1);
+  } else {
+    appState.kasse.attendees.push({
+      id: 'ka-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+      name,
+      isGuest,
+      teamName: isGuest ? (guestTeamName || appState.kasse.guestTeam) : 'Los Dartos',
+      drinks: {},
+      paid: false
+    });
+  }
+  persistState();
+  renderKasse();
+}
+
+function addKasseGuestPlayer() {
+  const inp = document.getElementById('kasse-guest-name');
+  const name = (inp?.value || '').trim();
+  if (!name) return;
+  toggleKasseAttendee(name, true, appState.kasse.guestTeam);
+  inp.value = '';
+}
+
+function renderKasse() {
+  const wrap = document.getElementById('kasse-body');
+  const admin = isCurrentUserAdmin();
+
+  if (!ui.kasseUnlocked) {
+    wrap.innerHTML = `
+      <div class="card" style="max-width:420px; margin:20px auto; text-align:center;">
+        <div style="font-size:2rem; margin-bottom:6px;">🔐</div>
+        <h2 style="margin:0 0 6px; font-size:1.1rem;">Tresen- &amp; Getränkekasse</h2>
+        <p style="font-size:0.84rem; color:var(--text-muted); margin:0 0 14px;">
+          Bitte Tresen-PIN eingeben, um Getränke zu buchen und abzurechnen.
+        </p>
+        <input type="password" id="kasse-pin-input" inputmode="numeric" placeholder="PIN eingeben..." style="text-align:center; font-size:1.2rem; letter-spacing:0.2em; margin-bottom:10px;" onkeydown="if(event.key==='Enter') unlockKasse()" />
+        <button type="button" class="btn btn-gold" style="width:100%;" onclick="unlockKasse()">Kasse öffnen</button>
+      </div>
+    `;
+    return;
+  }
+
+  let navHtml = `
+    <div class="card no-print">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong>🍻 Tresen-Kasse</strong>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="lockKasse()">🔒 Sperren</button>
+      </div>
+      <div class="segmented cols-3">
+        <button type="button" class="seg-btn ${ui.kasseSubTab === 'buchen' ? 'active' : ''}" onclick="setKasseSubTab('buchen')">🍻 Buchen</button>
+        <button type="button" class="seg-btn ${ui.kasseSubTab === 'druck' ? 'active-gold' : ''}" onclick="setKasseSubTab('druck')">🖨️ Druck &amp; Monat</button>
+        <button type="button" class="seg-btn ${ui.kasseSubTab === 'backup' ? 'active' : ''}" onclick="setKasseSubTab('backup')">💾 Karte &amp; PIN</button>
+      </div>
+    </div>
+  `;
+
+  if (ui.kasseSubTab === 'buchen') {
+    let totalSum = 0;
+    let paidSum = 0;
+    appState.kasse.attendees.forEach(a => {
+      const s = calcKasseAttendeeTotal(a);
+      totalSum += s;
+      if (a.paid) paidSum += s;
+    });
+
+    let bodyHtml = `
+      <div class="card">
+        <div class="grid-2" style="margin-bottom:10px;">
+          <div>
+            <label class="field-label">Datum</label>
+            <input type="date" value="${esc(appState.kasse.date || offsetISO(0))}" onchange="updateKasseDate(this.value)" />
+          </div>
+          <div>
+            <label class="field-label">Gastmannschaft</label>
+            <select onchange="updateKasseGuestTeam(this.value)">
+              ${GUEST_TEAMS_3A.map(gt => `<option value="${esc(gt)}" ${appState.kasse.guestTeam === gt ? 'selected' : ''}>${esc(gt)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <label class="field-label">Los Dartos Spieler an-/abwählen</label>
+        <div class="chips-wrap" style="margin-bottom:10px;">
+          ${appState.players.map(p => {
+            const active = appState.kasse.attendees.some(a => a.name === p.name && !a.isGuest);
+            return `<button type="button" class="chip ${active ? 'selected' : ''}" onclick="toggleKasseAttendee('${esc(p.name).replace(/'/g, "\\'")}', false)">${active ? '✓' : '+'} ${esc(p.name)}</button>`;
+          }).join('')}
+        </div>
+
+        <label class="field-label">Gastspieler hinzufügen</label>
+        <div style="display:flex; gap:6px;">
+          <input type="text" id="kasse-guest-name" placeholder="Name Gastspieler..." onkeydown="if(event.key==='Enter') addKasseGuestPlayer()" />
+          <button type="button" class="btn btn-gold btn-sm" onclick="addKasseGuestPlayer()">+ Gast</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">
+          <span>Spieler-Kacheln (${appState.kasse.attendees.length})</span>
+          <span class="badge badge-gold">Gesamt: ${formatEuro(totalSum)}</span>
+        </h2>
+        <p style="font-size:0.75rem; color:var(--text-muted); margin:0 0 10px;">
+          Antippen zum Getränke buchen · Gedrückt halten zum Verschieben
+        </p>
+        <div id="kasse-tiles-grid" class="player-grid"></div>
+
+        <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border); display:grid; gap:8px;">
+          <div style="font-size:0.84rem; font-weight:700; color:var(--text-muted);">
+            Offen: <strong style="color:#fca5a5;">${formatEuro(totalSum - paidSum)}</strong> · Bezahlt: <strong style="color:#86efac;">${formatEuro(paidSum)}</strong>
+          </div>
+          <button type="button" class="btn btn-green" onclick="settleKasseEvening()">✓ Abend komplett abrechnen &amp; speichern</button>
+          <button type="button" class="btn btn-red" onclick="clearKasseEvening()">✕ Abend verwerfen</button>
+        </div>
+      </div>
+    `;
+
+    wrap.innerHTML = navHtml + bodyHtml;
+
+    const grid = document.getElementById('kasse-tiles-grid');
+    appState.kasse.attendees.forEach((att, idx) => {
+      const tot = calcKasseAttendeeTotal(att);
+      const pObj = !att.isGuest ? appState.players.find(p => p.name === att.name) : null;
+      const photoSrc = pObj ? getPlayerPhotoSrc(pObj) : '';
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = `player-tile ${att.isGuest ? 'guest-tile' : 'home-tile'} ${att.paid ? 'paid-tile' : ''}`;
+      tile.dataset.reorderType = 'kasse';
+      tile.dataset.reorderIdx = String(idx);
+      tile.onclick = () => openKasseBookingModal(att.id);
+
+      tile.innerHTML = `
+        <div style="display:flex; align-items:center; gap:8px;">
+          <div class="avatar ${att.isGuest ? 'guest' : 'home'}">
+            ${photoSrc ? `<img src="${photoSrc}" alt="" />` : initials(att.name)}
+          </div>
+          <div style="min-width:0;">
+            <div style="font-weight:800; font-size:0.86rem; word-break:break-word;">${esc(att.name)}</div>
+            <div style="font-size:0.68rem; color:var(--text-muted);">${esc(att.teamName)}</div>
+          </div>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; padding-top:6px; border-top:1px solid var(--border);">
+          <strong style="font-size:0.96rem;">${formatEuro(tot)}</strong>
+          <span class="badge ${att.paid ? 'badge-green' : 'badge-red'}">${att.paid ? 'Bezahlt' : 'Offen'}</span>
+        </div>
+      `;
+      attachLongPressReorder(tile, 'kasse', idx);
+      grid.appendChild(tile);
+    });
+  } else if (ui.kasseSubTab === 'druck') {
+    const allDays = [
+      { date: appState.kasse.date || offsetISO(0), attendees: appState.kasse.attendees, live: true },
+      ...(appState.kasse.history || [])
+    ];
+    const ym = (appState.kasse.date || offsetISO(0)).slice(0, 7);
+    const monthDays = allDays.filter(d => (d.date || '').startsWith(ym));
+    let monthSum = 0;
+    const rows = [];
+    monthDays.forEach(day => {
+      (day.attendees || []).forEach(a => {
+        const s = calcKasseAttendeeTotal(a);
+        if (s > 0) {
+          monthSum += s;
+          rows.push({ date: day.date, name: a.name, team: a.teamName, sum: s, paid: a.paid });
+        }
+      });
+    });
+
+    wrap.innerHTML = navHtml + `
+      <div class="card">
+        <h2 class="card-title">
+          <span>🖨️ Monatsübersicht (${ym})</span>
+          <button type="button" class="btn btn-gold btn-sm no-print" onclick="window.print()">Drucken / PDF</button>
+        </h2>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Datum</th><th>Spieler</th><th>Team</th><th class="num">Betrag</th><th>Status</th></tr></thead>
+            <tbody>
+              ${rows.length === 0
+                ? '<tr><td colspan="5">Keine Buchungen in diesem Monat.</td></tr>'
+                : rows.map(r => `
+                  <tr>
+                    <td>${fmtDate(r.date)}</td>
+                    <td><strong>${esc(r.name)}</strong></td>
+                    <td>${esc(r.team)}</td>
+                    <td class="num"><strong>${formatEuro(r.sum)}</strong></td>
+                    <td>${r.paid ? 'Bezahlt' : 'Offen'}</td>
+                  </tr>
+                `).join('')}
+            </tbody>
+            <tfoot>
+              <tr><th colspan="3">Gesamtsumme ${ym}</th><th class="num">${formatEuro(monthSum)}</th><th></th></tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+    `;
+  } else if (ui.kasseSubTab === 'backup') {
+    wrap.innerHTML = navHtml + `
+      ${admin ? `
+        <div class="card" style="border-color:var(--gold-border);">
+          <h2 class="card-title"><span>🔐 Tresen-PIN verwalten (Nur Admins)</span></h2>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <input type="text" id="admin-kasse-pin" value="${esc(appState.kasse.pin || '1896')}" inputmode="numeric" />
+            <button type="button" class="btn btn-gold" onclick="saveKassePin()">PIN speichern</button>
+          </div>
+        </div>
+      ` : ''}
+
+      <div class="card">
+        <h2 class="card-title"><span>🍹 Getränkekarte</span></h2>
+        ${appState.kasse.drinks.map(d => `
+          <div class="drink-row">
+            <div>
+              <strong>${esc(d.name)}</strong>
+              <div style="font-size:0.72rem; color:var(--text-muted);">${esc(d.category)}</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <input type="number" step="0.50" value="${Number(d.price).toFixed(2)}" style="width:84px; min-height:36px;" onchange="updateKasseDrinkPrice('${d.id}', this.value)" />
+            </div>
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="card">
+        <h2 class="card-title"><span>💾 Datensicherung</span></h2>
+        <button type="button" class="btn btn-ghost" onclick="exportFullBackup()">JSON-Backup herunterladen</button>
+      </div>
+    `;
+  }
+}
+
+function saveKassePin() {
+  if (!isCurrentUserAdmin()) return;
+  const val = document.getElementById('admin-kasse-pin').value.trim();
+  if (!val) return;
+  appState.kasse.pin = val;
+  persistState();
+  showToast('Neue Tresen-PIN gespeichert!');
+}
+
+function updateKasseDrinkPrice(drinkId, val) {
+  const d = appState.kasse.drinks.find(x => x.id === drinkId);
+  const num = parseFloat(val);
+  if (d && !isNaN(num) && num >= 0) {
+    d.price = num;
+    persistState();
+    showToast('Preis aktualisiert');
+  }
+}
+
+function openKasseBookingModal(attId) {
+  const att = appState.kasse.attendees.find(a => a.id === attId);
+  if (!att) return;
+  const tot = calcKasseAttendeeTotal(att);
+
+  openModal(`
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <div>
+        <h3 style="margin:0; font-size:1.05rem;">${esc(att.name)}</h3>
+        <div style="font-size:0.76rem; color:var(--text-muted);">${esc(att.teamName)}</div>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button>
+    </div>
+
+    <div class="drink-row" style="margin-bottom:10px;">
+      <div>
+        <span style="font-size:0.72rem; color:var(--text-muted); display:block;">SUMME</span>
+        <strong style="font-size:1.25rem; color:var(--gold);">${formatEuro(tot)}</strong>
+      </div>
+      <button type="button" class="btn ${att.paid ? 'btn-green' : 'btn-gold'} btn-sm" onclick="toggleKassePaid('${att.id}')">
+        ${att.paid ? '✓ Bezahlt' : '💶 Als bezahlt markieren'}
+      </button>
+    </div>
+
+    ${appState.kasse.drinks.map(d => {
+      const q = (att.drinks && att.drinks[d.id]) || 0;
+      return `
+        <div class="drink-row">
+          <div>
+            <div style="font-weight:700; font-size:0.88rem;">${esc(d.name)}</div>
+            <div style="font-size:0.74rem; color:var(--text-muted);">${formatEuro(d.price)}</div>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <button type="button" class="step-btn" onclick="changeKasseDrink('${att.id}', '${d.id}', -1)">−</button>
+            <strong style="min-width:22px; text-align:center;">${q}</strong>
+            <button type="button" class="step-btn plus" onclick="changeKasseDrink('${att.id}', '${d.id}', 1)">+</button>
+          </div>
+        </div>
+      `;
+    }).join('')}
+
+    <div style="display:flex; justify-content:flex-end; margin-top:10px;">
+      <button type="button" class="btn btn-green" onclick="closeModal()">Fertig</button>
+    </div>
+  `);
+}
+
+function changeKasseDrink(attId, drinkId, delta) {
+  const att = appState.kasse.attendees.find(a => a.id === attId);
+  if (!att) return;
+  if (!att.drinks) att.drinks = {};
+  const next = Math.max(0, (att.drinks[drinkId] || 0) + delta);
+  if (next === 0) delete att.drinks[drinkId];
+  else att.drinks[drinkId] = next;
+  persistState();
+  openKasseBookingModal(attId);
+  renderKasse();
+}
+
+function toggleKassePaid(attId) {
+  const att = appState.kasse.attendees.find(a => a.id === attId);
+  if (!att) return;
+  att.paid = !att.paid;
+  persistState();
+  openKasseBookingModal(attId);
+  renderKasse();
+}
+
+function settleKasseEvening() {
+  appState.kasse.attendees.forEach(a => { a.paid = true; });
+  appState.kasse.history.unshift({
+    date: appState.kasse.date || offsetISO(0),
+    attendees: JSON.parse(JSON.stringify(appState.kasse.attendees))
+  });
+  appState.kasse.attendees = [];
+  persistState();
+  renderKasse();
+  showToast('Kassenabend gespeichert!');
+}
+
+function clearKasseEvening() {
+  appState.kasse.attendees = [];
+  persistState();
+  renderKasse();
+  showToast('Kassenliste geleert');
+}
+
+function exportFullBackup() {
+  const backupObj = { state: appState, media: mediaCache };
+  const blob = new Blob([JSON.stringify(backupObj, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `los-dartos-vereinsapp-${offsetISO(0)}.json`;
+  a.click();
+}
+
+/* ============================================================================
+   GLOBALE EXPORT-BINDINGS FÜR INLINE-EVENTS & START
+   ============================================================================ */
+Object.assign(window, turnierModule, {
+  switchView, closeModal, manualSyncNow,
+  openNotificationModal, updateNotifSetting, requestBrowserNotifPermission, checkVotingReminders,
+  openUserSwitcherModal, selectCurrentUser,
+  addPinboardPost, deletePinboardPost, openEditAboutModal, saveAboutText, uploadAboutPhoto, deleteAboutPhoto,
+  setScheduleSubView, setLeagueFilter, castVote, toggleEventExpand, addEventComment,
+  saveSyncUrl, openEditEventModal, saveEventModal, deleteEvent,
+  openPlayerProfileModal, uploadPlayerPhoto, removePlayerPhoto, savePlayerProfile,
+  openAddPlayerModal, confirmAddKaderPlayer, deletePlayerFromKader,
+  unlockKasse, lockKasse, setKasseSubTab, updateKasseDate, updateKasseGuestTeam,
+  toggleKasseAttendee, addKasseGuestPlayer,
+  openKasseBookingModal, changeKasseDrink, toggleKassePaid,
+  settleKasseEvening, clearKasseEvening, saveKassePin, updateKasseDrinkPrice, exportFullBackup
+});
+
+window.addEventListener('DOMContentLoaded', () => {
+  renderActiveView();
+  initFirebaseLiveSync();
+});
