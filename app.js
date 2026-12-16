@@ -2,6 +2,7 @@
    LOS DARTOS – HAUPT-APP & CLOUD-SYNC (app.js)
    Schritt 1: Modularer Aufbau + Smarter Ladebildschirm mit Schreibsperre
               + Ausgelagerte Foto-Speicherung gegen das 1-MB-Firebase-Limit
+   Schritt 2: Persönlicher 4-stelliger PIN-Login & Profilschutz im Kader
    ============================================================================ */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -19,6 +20,7 @@ import { createTurnierModule } from "./turnier.js";
 const STORAGE_KEY = 'los_dartos_club_app_v9';
 const MEDIA_STORAGE_KEY = 'los_dartos_media_cache_v1';
 const USER_STORAGE_KEY = 'los_dartos_current_user_v9';
+const USER_AUTH_KEY = 'los_dartos_user_auth_v10';
 const DEFAULT_SYNC_URL = 'https://raw.githubusercontent.com/tschierstedt/los-dartos-sync/main/data.json';
 const FIREBASE_APP_ID = 'los-dartos-app';
 
@@ -32,21 +34,21 @@ const firebaseConfig = {
 };
 
 const DEFAULT_PLAYERS = [
-  { id: 'p-1', name: 'André Mann', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
-  { id: 'p-2', name: 'Daniel Aurich', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
-  { id: 'p-3', name: 'Fabian Fubel', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
-  { id: 'p-4', name: 'Alexander Maaß', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
-  { id: 'p-5', name: 'Lars Grandlich', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
-  { id: 'p-6', name: 'Marc Eilers', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
-  { id: 'p-7', name: 'Henrik Von Holten', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
-  { id: 'p-8', name: 'Florian Raabe', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
-  { id: 'p-9', name: 'Marcus Haupthoff', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
-  { id: 'p-10', name: 'Tino Schierstedt', nickname: 'Captain / Admin', role: 'Admin', isEdel: true, isAdmin: true, photo: '' },
-  { id: 'p-11', name: 'Stephan Rollauer', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
-  { id: 'p-12', name: 'Gösta Behrens', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
-  { id: 'p-13', name: 'Malte Jürgensen', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
-  { id: 'p-14', name: 'Dominik Stalter-Cornely', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' },
-  { id: 'p-15', name: 'Patrick Baumann', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '' }
+  { id: 'p-1', name: 'André Mann', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
+  { id: 'p-2', name: 'Daniel Aurich', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
+  { id: 'p-3', name: 'Fabian Fubel', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
+  { id: 'p-4', name: 'Alexander Maaß', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
+  { id: 'p-5', name: 'Lars Grandlich', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
+  { id: 'p-6', name: 'Marc Eilers', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
+  { id: 'p-7', name: 'Henrik Von Holten', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
+  { id: 'p-8', name: 'Florian Raabe', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
+  { id: 'p-9', name: 'Marcus Haupthoff', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
+  { id: 'p-10', name: 'Tino Schierstedt', nickname: 'Captain / Admin', role: 'Admin', isEdel: true, isAdmin: true, photo: '', pin: '' },
+  { id: 'p-11', name: 'Stephan Rollauer', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
+  { id: 'p-12', name: 'Gösta Behrens', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
+  { id: 'p-13', name: 'Malte Jürgensen', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
+  { id: 'p-14', name: 'Dominik Stalter-Cornely', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' },
+  { id: 'p-15', name: 'Patrick Baumann', nickname: '', role: 'Spieler', isEdel: false, isAdmin: false, photo: '', pin: '' }
 ];
 
 const DEFAULT_DRINKS = [
@@ -123,8 +125,14 @@ function openModal(html) {
   bd.classList.add('is-open');
 }
 
-function closeModal() {
+function closeModal(force = false) {
+  // Ohne angemeldeten Spieler bleibt der Login-Dialog gesperrt
+  if (!force && !ui.currentUser) return;
   document.getElementById('modalBackdrop').classList.remove('is-open');
+}
+
+function isValidFourDigitPin(pin) {
+  return /^\d{4}$/.test(String(pin || '').trim());
 }
 
 /* ============================================================================
@@ -156,9 +164,7 @@ try {
 function saveMediaCacheLocal() {
   try {
     localStorage.setItem(MEDIA_STORAGE_KEY, JSON.stringify(mediaCache));
-  } catch (e) {
-    // Falls localStorage voll ist, bleibt mediaCache trotzdem im RAM aktiv
-  }
+  } catch (e) {}
 }
 
 function getPlayerPhotoSrc(player) {
@@ -177,7 +183,7 @@ function getAboutPhotoSrc(entry) {
 
 function createDefaultState() {
   return {
-    schemaVersion: 10,
+    schemaVersion: 11,
     cleanedPlaceholdersV1: true,
     homeCardOrder: ['games', 'pinboard', 'about'],
     players: JSON.parse(JSON.stringify(DEFAULT_PLAYERS)),
@@ -264,6 +270,7 @@ function ensureStateIntegrity(st) {
   if (!Array.isArray(st.players) || !st.players.length) st.players = def.players;
   st.players.forEach(p => {
     if (p.name === 'Tino Schierstedt') p.isAdmin = true;
+    if (typeof p.pin !== 'string') p.pin = '';
   });
   if (!Array.isArray(st.homeCardOrder) || st.homeCardOrder.length < 3) st.homeCardOrder = def.homeCardOrder;
   if (!st.aboutUs) st.aboutUs = def.aboutUs;
@@ -321,10 +328,30 @@ const ui = {
   isSyncingExternal: false
 };
 
-try {
-  const savedUser = localStorage.getItem(USER_STORAGE_KEY);
-  if (savedUser) ui.currentUser = savedUser;
-} catch (e) {}
+function readLocalAuth() {
+  try {
+    const raw = localStorage.getItem(USER_AUTH_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.name) return parsed;
+    }
+  } catch (e) {}
+  return null;
+}
+
+function saveLocalAuth(name, pin) {
+  try {
+    localStorage.setItem(USER_AUTH_KEY, JSON.stringify({ name, pin }));
+    localStorage.setItem(USER_STORAGE_KEY, name);
+  } catch (e) {}
+}
+
+function clearLocalAuth() {
+  try {
+    localStorage.removeItem(USER_AUTH_KEY);
+    localStorage.removeItem(USER_STORAGE_KEY);
+  } catch (e) {}
+}
 
 function getCurrentPlayerObj() {
   if (!ui.currentUser) return null;
@@ -337,19 +364,25 @@ function isCurrentUserAdmin() {
   return p.name === 'Tino Schierstedt' || Boolean(p.isAdmin);
 }
 
+function canEditPlayer(playerId) {
+  if (!ui.currentUser) return false;
+  if (isCurrentUserAdmin()) return true;
+  const p = appState.players.find(item => item.id === playerId);
+  return Boolean(p && p.name === ui.currentUser);
+}
+
 /* ============================================================================
    FIREBASE FIRESTORE LIVE-SYNC MIT SCHREIBSPERRE & SEPARATEM FOTO-SPEICHER
    ============================================================================ */
 let db = null;
 let auth = null;
 let firebaseReady = false;
-let cloudWriteAllowed = false; // WICHTIG: Erst true, wenn echter Cloud-Stand geladen wurde!
+let cloudWriteAllowed = false;
 let isApplyingRemote = false;
 let postBootStarted = false;
 
 function buildSlimStateForCloud(st) {
   const clone = JSON.parse(JSON.stringify(st));
-  // Spielerfotos NIEMALS in das Hauptdokument schreiben (1-MB-Schutz)
   if (Array.isArray(clone.players)) {
     clone.players.forEach(p => {
       if (p.photo && String(p.photo).startsWith('data:')) {
@@ -357,7 +390,6 @@ function buildSlimStateForCloud(st) {
       }
     });
   }
-  // Über-uns-Fotos nur als IDs im Hauptdokument speichern
   if (clone.aboutUs && Array.isArray(clone.aboutUs.photos)) {
     clone.aboutUs.photos = clone.aboutUs.photos.filter(item => typeof item === 'string' && !item.startsWith('data:'));
   }
@@ -436,17 +468,72 @@ async function migrateEmbeddedPhotosIfNeeded(parsedState) {
   }
 }
 
+/* ============================================================================
+   AUTHENTIFIZIERUNG & PERSÖNLICHER PIN-LOGIN (SCHRITT 2)
+   ============================================================================ */
+function ensureAuthenticatedSession() {
+  const localAuth = readLocalAuth();
+  let legacyUser = '';
+  try {
+    legacyUser = localStorage.getItem(USER_STORAGE_KEY) || '';
+  } catch (e) {}
+
+  // Fall 1: Gerät hat bereits eine gespeicherte Name+PIN-Sitzung
+  if (localAuth && localAuth.name) {
+    const player = appState.players.find(p => p.name === localAuth.name);
+    if (player && player.pin && player.pin === localAuth.pin) {
+      ui.currentUser = player.name;
+      renderActiveView();
+      checkVotingReminders();
+      return;
+    }
+    if (player && !player.pin) {
+      // PIN wurde vom Admin zurückgesetzt -> direkt neue PIN anlegen lassen
+      ui.currentUser = null;
+      renderActiveView();
+      openPinSetupModal(player.id, true);
+      return;
+    }
+    // PIN stimmt nicht mehr (z. B. geändert) -> neu anmelden
+    clearLocalAuth();
+    ui.currentUser = null;
+    renderActiveView();
+    if (player) {
+      openPinVerifyModal(player.id);
+    } else {
+      openUserSelectionModal();
+    }
+    return;
+  }
+
+  // Fall 2: Nutzer war vor dem PIN-Update schon unter einem Namen angemeldet
+  if (legacyUser) {
+    const legacyPlayer = appState.players.find(p => p.name === legacyUser);
+    if (legacyPlayer) {
+      ui.currentUser = null;
+      renderActiveView();
+      if (!legacyPlayer.pin) {
+        openPinSetupModal(legacyPlayer.id, true);
+      } else {
+        openPinVerifyModal(legacyPlayer.id);
+      }
+      return;
+    }
+  }
+
+  // Fall 3: Ganz neu -> Spieler auswählen
+  ui.currentUser = null;
+  renderActiveView();
+  openUserSelectionModal();
+}
+
 function finishAppBoot(startExternalSyncNow) {
   hideLoadingOverlay();
   renderActiveView();
 
   if (!postBootStarted) {
     postBootStarted = true;
-    if (!ui.currentUser) {
-      openUserSwitcherModal();
-    } else {
-      checkVotingReminders();
-    }
+    ensureAuthenticatedSession();
 
     if (startExternalSyncNow) {
       runExternalSync(true);
@@ -467,7 +554,6 @@ function finishAppBoot(startExternalSyncNow) {
 async function initFirebaseLiveSync() {
   const statusEl = document.getElementById('liveSyncStatus');
 
-  // Sicherheits-Fallback: Falls das Handy komplett offline ist, nach 4,5 Sek. lokal öffnen (Schreibsperre bleibt aktiv!)
   const offlineFallbackTimer = setTimeout(() => {
     if (!cloudWriteAllowed) {
       setLoadingStatus('Keine Cloud-Verbindung – starte Offline-Ansicht...');
@@ -488,7 +574,6 @@ async function initFirebaseLiveSync() {
     }
     firebaseReady = true;
 
-    // 1. Live-Listener für ausgelagerte Fotos (clubMedia)
     const mediaColRef = collection(db, 'artifacts', FIREBASE_APP_ID, 'public', 'data', 'clubMedia');
     onSnapshot(
       mediaColRef,
@@ -517,7 +602,6 @@ async function initFirebaseLiveSync() {
       (err) => console.warn('Media-Snapshot Warnung:', err)
     );
 
-    // 2. Live-Listener für den Haupt-Vereinsstand (clubState/main)
     setLoadingStatus('Lade Kader, Spielplan & Pinnwand...');
     const stateDocRef = doc(db, 'artifacts', FIREBASE_APP_ID, 'public', 'data', 'clubState', 'main');
     onSnapshot(
@@ -555,16 +639,32 @@ async function initFirebaseLiveSync() {
             }
           }
 
+          // Prüfen, ob die eigene PIN von einem Admin remote zurückgesetzt/geändert wurde
+          if (postBootStarted && ui.currentUser) {
+            const me = getCurrentPlayerObj();
+            const localAuth = readLocalAuth();
+            if (!me) {
+              ui.currentUser = null;
+              clearLocalAuth();
+              openUserSelectionModal();
+            } else if (!me.pin) {
+              ui.currentUser = null;
+              openPinSetupModal(me.id, true);
+            } else if (localAuth && localAuth.pin !== me.pin) {
+              ui.currentUser = null;
+              clearLocalAuth();
+              openPinVerifyModal(me.id);
+            }
+          }
+
           if (fromServer && !cloudWriteAllowed) {
             clearTimeout(offlineFallbackTimer);
             cloudWriteAllowed = true;
             if (statusEl) statusEl.textContent = 'TSV Sparrieshoop · Live-Sync aktiv';
             finishAppBoot(true);
-            // Falls in alten Daten noch Base64-Fotos im Hauptdokument lagen, jetzt sauber auslagern
             migrateEmbeddedPhotosIfNeeded(appState);
           } else {
             if (!fromServer && !cloudWriteAllowed) {
-              // Cache-Daten schon anzeigen, aber erst nach echtem Server-Abruf schreiben erlauben
               hideLoadingOverlay();
             }
             renderActiveView();
@@ -596,7 +696,6 @@ function persistState() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(slimState));
   } catch (e) {}
 
-  // SCHREIBSPERRE: Erst in die Cloud schreiben, wenn der erste echte Server-Abruf fertig ist!
   if (!firebaseReady || !db || !auth?.currentUser || !cloudWriteAllowed || isApplyingRemote) {
     return;
   }
@@ -856,13 +955,13 @@ async function requestBrowserNotifPermission() {
 }
 
 /* ============================================================================
-   USER LOGIN & PROFIL-WECHSEL
+   USER LOGIN, PIN-SCHUTZ & KONTO-VERWALTUNG
    ============================================================================ */
 function updateHeaderUserBadge() {
   const btn = document.getElementById('headerUserBtn');
   if (!btn) return;
   if (!ui.currentUser) {
-    btn.textContent = '👤 Wer bist du?';
+    btn.textContent = '🔐 Anmelden';
   } else {
     const first = ui.currentUser.split(' ')[0];
     btn.textContent = (isCurrentUserAdmin() ? '🛡️ ' : '👤 ') + first;
@@ -870,45 +969,290 @@ function updateHeaderUserBadge() {
 }
 
 function openUserSwitcherModal() {
+  if (ui.currentUser) {
+    openAccountModal();
+  } else {
+    openUserSelectionModal();
+  }
+}
+
+function openAccountModal() {
+  const me = getCurrentPlayerObj();
+  if (!me) {
+    openUserSelectionModal();
+    return;
+  }
+  const photoSrc = getPlayerPhotoSrc(me);
+
+  openModal(`
+    <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
+      <div class="avatar home" style="width:52px; height:52px; font-size:1.1rem;">
+        ${photoSrc ? `<img src="${photoSrc}" alt="" />` : initials(me.name)}
+      </div>
+      <div>
+        <div style="font-size:0.74rem; color:var(--text-muted); font-weight:700;">EINGELOGGT ALS</div>
+        <h3 style="margin:0; font-size:1.08rem;">${esc(me.name)}</h3>
+        <div style="font-size:0.76rem; color:var(--gold);">${me.isAdmin ? '🛡️ Vereins-Admin' : 'Spieler · PIN-geschützt 🔒'}</div>
+      </div>
+    </div>
+
+    <div style="display:grid; gap:8px;">
+      <button type="button" class="btn btn-green" onclick="closeModal(); openPlayerProfileModal('${me.id}');">
+        👤 Mein Profil &amp; Foto bearbeiten
+      </button>
+      <button type="button" class="btn btn-ghost" onclick="openChangeOwnPinModal()">
+        🔑 Meine persönliche PIN ändern
+      </button>
+      <button type="button" class="btn btn-red" onclick="logoutCurrentUser()">
+        🚪 Abmelden / Spieler wechseln
+      </button>
+      <div style="display:flex; justify-content:flex-end; margin-top:4px;">
+        <button type="button" class="btn btn-gold btn-sm" onclick="closeModal()">Schließen</button>
+      </div>
+    </div>
+  `);
+}
+
+function openUserSelectionModal() {
   openModal(`
     <h3 style="margin:0 0 6px;">🎯 Wer bist du?</h3>
     <p style="font-size:0.84rem; color:var(--text-muted); margin:0 0 12px;">
-      Wähle deinen Namen aus dem Kader von <strong>Los Dartos</strong>, um abzustimmen und auf der Pinnwand zu schreiben.
+      Wähle deinen Namen aus dem Kader. Dein Konto ist mit deiner persönlichen <strong>4-stelligen PIN</strong> geschützt.
     </p>
-    <div class="player-grid" style="margin-bottom:12px;">
+    <div class="player-grid" style="margin-bottom:8px;">
       ${appState.players.map(p => {
         const photoSrc = getPlayerPhotoSrc(p);
+        const hasPin = Boolean(p.pin);
         return `
-          <button type="button" class="player-tile home-tile" style="${ui.currentUser === p.name ? 'border-color:var(--gold); background:var(--gold-bg);' : ''}" onclick="selectCurrentUser('${esc(p.name).replace(/'/g, "\\'")}')">
+          <button type="button" class="player-tile home-tile" onclick="selectPlayerForLogin('${p.id}')">
             <div style="display:flex; align-items:center; gap:8px;">
               <div class="avatar home">${photoSrc ? `<img src="${photoSrc}" alt="" />` : initials(p.name)}</div>
-              <div>
-                <div style="font-weight:800; font-size:0.86rem;">${esc(p.name)}</div>
-                <div style="font-size:0.7rem; color:var(--text-muted);">${p.isAdmin ? '🛡️ Admin' : (p.isEdel ? 'HHEDL & EDEL' : 'HHEDL')}</div>
+              <div style="min-width:0;">
+                <div style="font-weight:800; font-size:0.86rem; word-break:break-word;">${esc(p.name)}</div>
+                <div style="font-size:0.7rem; color:var(--text-muted);">
+                  ${hasPin ? '🔒 PIN aktiv' : '✨ Neu einrichten'}
+                </div>
               </div>
             </div>
           </button>
         `;
       }).join('')}
     </div>
-    ${ui.currentUser ? `<div style="display:flex; justify-content:flex-end;"><button type="button" class="btn btn-ghost btn-sm" onclick="closeModal()">Schließen</button></div>` : ''}
   `);
 }
 
-function selectCurrentUser(name) {
-  ui.currentUser = name;
-  try {
-    localStorage.setItem(USER_STORAGE_KEY, name);
-  } catch (e) {}
+function selectPlayerForLogin(playerId) {
+  const p = appState.players.find(item => item.id === playerId);
+  if (!p) return;
+  if (p.pin) {
+    openPinVerifyModal(p.id);
+  } else {
+    openPinSetupModal(p.id, false);
+  }
+}
+
+function openPinSetupModal(playerId, isUpgradeNotice = false) {
+  const p = appState.players.find(item => item.id === playerId);
+  if (!p) return;
+  const first = p.name.split(' ')[0];
+
+  openModal(`
+    <h3 style="margin:0 0 6px;">🔐 Persönliche PIN festlegen</h3>
+    <p style="font-size:0.84rem; color:var(--text-muted); margin:0 0 12px;">
+      ${isUpgradeNotice
+        ? `Hallo <strong>${esc(first)}</strong>! Neu in der App: Schütze dein Profil einmalig mit einer persönlichen <strong>4-stelligen PIN</strong>, damit niemand sonst dein Foto ändern oder für dich abstimmen kann.`
+        : `Hallo <strong>${esc(first)}</strong>! Lege jetzt deine persönliche <strong>4-stellige PIN</strong> fest. Auf diesem Handy bleibst du danach automatisch eingeloggt.`}
+    </p>
+
+    <div style="display:grid; gap:10px;">
+      <div>
+        <label class="field-label" for="pin-setup-1">Neue 4-stellige PIN</label>
+        <input type="password" id="pin-setup-1" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" style="text-align:center; font-size:1.3rem; letter-spacing:0.35em;" />
+      </div>
+      <div>
+        <label class="field-label" for="pin-setup-2">PIN wiederholen</label>
+        <input type="password" id="pin-setup-2" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" style="text-align:center; font-size:1.3rem; letter-spacing:0.35em;" onkeydown="if(event.key==='Enter') confirmPinSetup('${p.id}')" />
+      </div>
+
+      <div style="display:flex; justify-content:space-between; gap:8px; margin-top:4px;">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openUserSelectionModal()">← Anderer Spieler</button>
+        <button type="button" class="btn btn-gold" onclick="confirmPinSetup('${p.id}')">PIN speichern &amp; starten</button>
+      </div>
+    </div>
+  `);
+}
+
+function confirmPinSetup(playerId) {
+  const p = appState.players.find(item => item.id === playerId);
+  if (!p) return;
+
+  if (!cloudWriteAllowed) {
+    showToast('Keine Cloud-Verbindung – bitte kurz warten oder Netz prüfen!');
+    return;
+  }
+
+  const pin1 = (document.getElementById('pin-setup-1')?.value || '').trim();
+  const pin2 = (document.getElementById('pin-setup-2')?.value || '').trim();
+
+  if (!isValidFourDigitPin(pin1)) {
+    showToast('Bitte genau 4 Ziffern eingeben (z. B. 2580)');
+    return;
+  }
+  if (pin1 !== pin2) {
+    showToast('Die beiden PINs stimmen nicht überein!');
+    return;
+  }
+
+  p.pin = pin1;
+  ui.currentUser = p.name;
+  saveLocalAuth(p.name, pin1);
+  persistState();
   updateHeaderUserBadge();
-  closeModal();
+  closeModal(true);
   renderActiveView();
   checkVotingReminders();
-  showToast(`Willkommen, ${name.split(' ')[0]}! 🎯`);
+  showToast(`PIN gespeichert – willkommen, ${p.name.split(' ')[0]}! 🎯`);
+}
+
+function openPinVerifyModal(playerId) {
+  const p = appState.players.find(item => item.id === playerId);
+  if (!p) return;
+  const photoSrc = getPlayerPhotoSrc(p);
+
+  openModal(`
+    <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+      <div class="avatar home" style="width:46px; height:46px;">
+        ${photoSrc ? `<img src="${photoSrc}" alt="" />` : initials(p.name)}
+      </div>
+      <div>
+        <h3 style="margin:0; font-size:1.05rem;">🔒 ${esc(p.name)}</h3>
+        <div style="font-size:0.78rem; color:var(--text-muted);">Bitte persönliche 4-stellige PIN eingeben</div>
+      </div>
+    </div>
+
+    <div style="display:grid; gap:10px;">
+      <input type="password" id="pin-verify-input" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" style="text-align:center; font-size:1.4rem; letter-spacing:0.35em;" onkeydown="if(event.key==='Enter') confirmPinVerify('${p.id}')" />
+      <p style="margin:0; font-size:0.74rem; color:var(--text-dim);">
+        PIN vergessen? Ein Admin kann deine PIN im Kader jederzeit zurücksetzen.
+      </p>
+      <div style="display:flex; justify-content:space-between; gap:8px; margin-top:4px;">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openUserSelectionModal()">← Zurück</button>
+        <button type="button" class="btn btn-gold" onclick="confirmPinVerify('${p.id}')">Anmelden</button>
+      </div>
+    </div>
+  `);
+
+  setTimeout(() => {
+    document.getElementById('pin-verify-input')?.focus();
+  }, 60);
+}
+
+function confirmPinVerify(playerId) {
+  const p = appState.players.find(item => item.id === playerId);
+  if (!p) return;
+  const entered = (document.getElementById('pin-verify-input')?.value || '').trim();
+
+  if (entered !== p.pin) {
+    showToast('Falsche PIN!');
+    const inp = document.getElementById('pin-verify-input');
+    if (inp) {
+      inp.value = '';
+      inp.focus();
+    }
+    return;
+  }
+
+  ui.currentUser = p.name;
+  saveLocalAuth(p.name, p.pin);
+  updateHeaderUserBadge();
+  closeModal(true);
+  renderActiveView();
+  checkVotingReminders();
+  showToast(`Willkommen zurück, ${p.name.split(' ')[0]}! 🎯`);
+}
+
+function openChangeOwnPinModal() {
+  const me = getCurrentPlayerObj();
+  if (!me) return;
+
+  openModal(`
+    <h3 style="margin:0 0 10px;">🔑 Persönliche PIN ändern</h3>
+    <div style="display:grid; gap:10px;">
+      <div>
+        <label class="field-label" for="pin-chg-old">Aktuelle PIN</label>
+        <input type="password" id="pin-chg-old" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" style="text-align:center; font-size:1.2rem; letter-spacing:0.3em;" />
+      </div>
+      <div>
+        <label class="field-label" for="pin-chg-new1">Neue 4-stellige PIN</label>
+        <input type="password" id="pin-chg-new1" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" style="text-align:center; font-size:1.2rem; letter-spacing:0.3em;" />
+      </div>
+      <div>
+        <label class="field-label" for="pin-chg-new2">Neue PIN wiederholen</label>
+        <input type="password" id="pin-chg-new2" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" style="text-align:center; font-size:1.2rem; letter-spacing:0.3em;" onkeydown="if(event.key==='Enter') confirmChangeOwnPin()" />
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+        <button type="button" class="btn btn-ghost" onclick="openAccountModal()">Abbrechen</button>
+        <button type="button" class="btn btn-gold" onclick="confirmChangeOwnPin()">Speichern</button>
+      </div>
+    </div>
+  `);
+}
+
+function confirmChangeOwnPin() {
+  const me = getCurrentPlayerObj();
+  if (!me) return;
+  if (!cloudWriteAllowed) {
+    showToast('Keine Cloud-Verbindung – PIN kann gerade nicht geändert werden');
+    return;
+  }
+
+  const oldPin = (document.getElementById('pin-chg-old')?.value || '').trim();
+  const new1 = (document.getElementById('pin-chg-new1')?.value || '').trim();
+  const new2 = (document.getElementById('pin-chg-new2')?.value || '').trim();
+
+  if (me.pin && oldPin !== me.pin) {
+    showToast('Aktuelle PIN ist falsch!');
+    return;
+  }
+  if (!isValidFourDigitPin(new1)) {
+    showToast('Neue PIN muss genau 4 Ziffern haben!');
+    return;
+  }
+  if (new1 !== new2) {
+    showToast('Neue PINs stimmen nicht überein!');
+    return;
+  }
+
+  me.pin = new1;
+  saveLocalAuth(me.name, new1);
+  persistState();
+  closeModal(true);
+  showToast('Deine neue PIN wurde gespeichert! 🔑');
+}
+
+function resetPlayerPinByAdmin(playerId) {
+  if (!isCurrentUserAdmin()) return;
+  const p = appState.players.find(item => item.id === playerId);
+  if (!p) return;
+
+  p.pin = '';
+  persistState();
+  openPlayerProfileModal(playerId);
+  showToast(`PIN von ${p.name.split(' ')[0]} zurückgesetzt!`);
+}
+
+function logoutCurrentUser() {
+  ui.currentUser = null;
+  ui.kasseUnlocked = false;
+  clearLocalAuth();
+  updateHeaderUserBadge();
+  renderActiveView();
+  openUserSelectionModal();
+  showToast('Abgemeldet');
 }
 
 /* ============================================================================
-   LONG-PRESS DRAG & DROP REORDERING (HOME, KADER & KASSE)
+   LONG-PRESS DRAG & DROP REORDERING (HOME, KADER [ADMIN] & KASSE)
    ============================================================================ */
 let dragContext = null;
 
@@ -969,7 +1313,7 @@ function attachLongPressReorder(el, contextType, index) {
         arr.splice(overIndex, 0, moved);
         persistState();
         renderHome();
-      } else if (type === 'kader') {
+      } else if (type === 'kader' && isCurrentUserAdmin()) {
         const arr = appState.players;
         const [moved] = arr.splice(fromIndex, 1);
         arr.splice(overIndex, 0, moved);
@@ -1158,7 +1502,7 @@ function renderHome() {
 
 function addPinboardPost() {
   if (!ui.currentUser) {
-    openUserSwitcherModal();
+    openUserSelectionModal();
     return;
   }
   const inp = document.getElementById('home-pin-input');
@@ -1181,6 +1525,9 @@ function addPinboardPost() {
 }
 
 function deletePinboardPost(id) {
+  const post = appState.pinboard.find(p => p.id === id);
+  if (!post) return;
+  if (!isCurrentUserAdmin() && post.author !== ui.currentUser) return;
   appState.pinboard = appState.pinboard.filter(p => p.id !== id);
   persistState();
   renderHome();
@@ -1199,6 +1546,7 @@ function openEditAboutModal() {
 }
 
 function saveAboutText() {
+  if (!isCurrentUserAdmin()) return;
   appState.aboutUs.text = document.getElementById('about-edit-textarea').value.trim();
   persistState();
   closeModal();
@@ -1253,7 +1601,7 @@ function setLeagueFilter(lg) {
 
 function castVote(eventId, status) {
   if (!ui.currentUser) {
-    openUserSwitcherModal();
+    openUserSelectionModal();
     return;
   }
   const ev = appState.events.find(e => e.id === eventId);
@@ -1277,7 +1625,7 @@ function toggleEventExpand(eventId) {
 
 function addEventComment(eventId) {
   if (!ui.currentUser) {
-    openUserSwitcherModal();
+    openUserSelectionModal();
     return;
   }
   const inp = document.getElementById('ev-comm-' + eventId);
@@ -1447,6 +1795,7 @@ function renderSpielplan() {
 }
 
 function saveSyncUrl() {
+  if (!isCurrentUserAdmin()) return;
   const val = document.getElementById('admin-sync-url').value.trim();
   if (!val) return;
   appState.syncConfig.url = val;
@@ -1516,6 +1865,7 @@ function openEditEventModal(eventId) {
 }
 
 function saveEventModal(id, isExisting) {
+  if (!isCurrentUserAdmin()) return;
   const opp = document.getElementById('ev-ed-opp').value.trim();
   if (!opp) {
     showToast('Bitte Gegner eingeben');
@@ -1542,6 +1892,7 @@ function saveEventModal(id, isExisting) {
 }
 
 function deleteEvent(id) {
+  if (!isCurrentUserAdmin()) return;
   appState.events = appState.events.filter(e => e.id !== id);
   persistState();
   closeModal();
@@ -1550,21 +1901,27 @@ function deleteEvent(id) {
 }
 
 /* ============================================================================
-   TAB 3: KADER (SPIELER-FOTOS AUSGELAGERT, ADMIN-VERGABE, VERSCHIEBEN)
+   TAB 3: KADER (MIT PROFILSCHUTZ & ADMIN-PIN-RESET)
    ============================================================================ */
 function renderKader() {
   document.getElementById('kader-count').textContent = appState.players.length;
+  const admin = isCurrentUserAdmin();
   const addBtn = document.getElementById('btn-add-player-admin');
-  if (addBtn) addBtn.classList.toggle('hidden', !isCurrentUserAdmin());
+  if (addBtn) addBtn.classList.toggle('hidden', !admin);
 
   const grid = document.getElementById('kader-grid');
   grid.innerHTML = '';
 
   appState.players.forEach((p, idx) => {
     const photoSrc = getPlayerPhotoSrc(p);
+    const isMe = ui.currentUser === p.name;
     const tile = document.createElement('button');
     tile.type = 'button';
     tile.className = 'player-tile home-tile';
+    if (isMe) {
+      tile.style.borderColor = 'var(--gold)';
+      tile.style.boxShadow = '0 0 0 1px rgba(212, 175, 55, 0.35)';
+    }
     tile.dataset.reorderType = 'kader';
     tile.dataset.reorderIdx = String(idx);
     tile.onclick = () => openPlayerProfileModal(p.id);
@@ -1578,13 +1935,17 @@ function renderKader() {
         </div>
       </div>
       <div style="display:flex; gap:4px; flex-wrap:wrap;">
+        ${isMe ? '<span class="badge badge-gold">⭐ Du</span>' : ''}
         <span class="badge badge-green">HHEDL</span>
         ${p.isEdel ? '<span class="badge badge-gold">EDEL</span>' : ''}
         ${p.isAdmin ? '<span class="badge badge-gold">🛡️ Admin</span>' : ''}
       </div>
     `;
 
-    attachLongPressReorder(tile, 'kader', idx);
+    // Nur Admins dürfen die Reihenfolge im Kader verschieben
+    if (admin) {
+      attachLongPressReorder(tile, 'kader', idx);
+    }
     grid.appendChild(tile);
   });
 }
@@ -1593,9 +1954,42 @@ function openPlayerProfileModal(playerId) {
   const p = appState.players.find(item => item.id === playerId);
   if (!p) return;
   const admin = isCurrentUserAdmin();
+  const isMe = ui.currentUser === p.name;
+  const canEdit = canEditPlayer(playerId);
   const isTino = p.name === 'Tino Schierstedt';
   const photoSrc = getPlayerPhotoSrc(p);
 
+  if (!canEdit) {
+    // Schreibgeschützte Ansicht für fremde Spielerprofile
+    openModal(`
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
+        <div class="avatar home" style="width:60px; height:60px; font-size:1.2rem;">
+          ${photoSrc ? `<img src="${photoSrc}" alt="" />` : initials(p.name)}
+        </div>
+        <div>
+          <h3 style="margin:0; font-size:1.1rem;">${esc(p.name)}</h3>
+          <div style="font-size:0.8rem; color:var(--gold);">${esc(p.nickname || 'Los Dartos · TSV Sparrieshoop')}</div>
+        </div>
+      </div>
+
+      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px;">
+        <span class="badge badge-green">HHEDL</span>
+        ${p.isEdel ? '<span class="badge badge-gold">EDEL</span>' : ''}
+        ${p.isAdmin ? '<span class="badge badge-gold">🛡️ Vereins-Admin</span>' : ''}
+      </div>
+
+      <div class="tourney-box" style="margin-bottom:14px; font-size:0.8rem; color:var(--text-muted);">
+        🔒 Profilschutz aktiv: Nur <strong>${esc(p.name.split(' ')[0])}</strong> selbst oder ein Admin kann dieses Profil und das Foto ändern.
+      </div>
+
+      <div style="display:flex; justify-content:flex-end;">
+        <button type="button" class="btn btn-gold" onclick="closeModal()">Schließen</button>
+      </div>
+    `);
+    return;
+  }
+
+  // Bearbeitungs-Ansicht (eigenes Profil oder Admin)
   openModal(`
     <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
       <div class="avatar home" style="width:54px; height:54px; font-size:1.1rem;">
@@ -1603,7 +1997,9 @@ function openPlayerProfileModal(playerId) {
       </div>
       <div>
         <h3 style="margin:0; font-size:1.08rem;">${esc(p.name)}</h3>
-        <div style="font-size:0.78rem; color:var(--gold);">${p.isAdmin ? '🛡️ Vereins-Admin' : 'Spieler · TSV Sparrieshoop'}</div>
+        <div style="font-size:0.78rem; color:var(--gold);">
+          ${p.isAdmin ? '🛡️ Vereins-Admin' : 'Spieler · TSV Sparrieshoop'} ${isMe ? '· Dein Profil' : ''}
+        </div>
       </div>
     </div>
 
@@ -1633,6 +2029,25 @@ function openPlayerProfileModal(playerId) {
         </label>
       ` : ''}
 
+      ${admin ? `
+        <div class="drink-row" style="border-color:var(--border-light);">
+          <div>
+            <div style="font-weight:800; font-size:0.84rem;">🔐 Login-PIN Status</div>
+            <div style="font-size:0.74rem; color:var(--text-muted);">
+              ${p.pin ? 'Persönliche PIN ist eingerichtet' : 'Noch keine PIN vergeben'}
+            </div>
+          </div>
+          ${p.pin && !isMe
+            ? `<button type="button" class="btn btn-red btn-sm" onclick="resetPlayerPinByAdmin('${p.id}')">🔓 Zurücksetzen</button>`
+            : (isMe ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openChangeOwnPinModal()">🔑 Ändern</button>` : '')}
+        </div>
+      ` : `
+        <div class="drink-row">
+          <span style="font-size:0.82rem;">🔑 Persönliche Login-PIN</span>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="openChangeOwnPinModal()">PIN ändern</button>
+        </div>
+      `}
+
       <div style="display:flex; justify-content:space-between; gap:8px; margin-top:6px;">
         ${admin && !isTino ? `<button type="button" class="btn btn-red btn-sm" onclick="deletePlayerFromKader('${p.id}')">Spieler löschen</button>` : '<span></span>'}
         <div style="display:flex; gap:8px;">
@@ -1645,6 +2060,10 @@ function openPlayerProfileModal(playerId) {
 }
 
 async function uploadPlayerPhoto(event, playerId) {
+  if (!canEditPlayer(playerId)) {
+    showToast('Du kannst nur dein eigenes Profilbild ändern!');
+    return;
+  }
   const file = event.target.files?.[0];
   if (!file) return;
   const p = appState.players.find(item => item.id === playerId);
@@ -1652,7 +2071,7 @@ async function uploadPlayerPhoto(event, playerId) {
   try {
     const compressed = await compressImageFile(file, 260, 0.74);
     const savedOk = await saveMediaDoc('player_' + p.id, compressed);
-    p.photo = ''; // bleibt leer im Hauptdokument
+    p.photo = '';
     openPlayerProfileModal(playerId);
     renderKader();
     if (savedOk) showToast('Spielerbild sicher gespeichert!');
@@ -1662,6 +2081,10 @@ async function uploadPlayerPhoto(event, playerId) {
 }
 
 async function removePlayerPhoto(playerId) {
+  if (!canEditPlayer(playerId)) {
+    showToast('Keine Berechtigung!');
+    return;
+  }
   const p = appState.players.find(item => item.id === playerId);
   if (!p) return;
   p.photo = '';
@@ -1673,6 +2096,10 @@ async function removePlayerPhoto(playerId) {
 }
 
 function savePlayerProfile(playerId) {
+  if (!canEditPlayer(playerId)) {
+    showToast('Keine Berechtigung!');
+    return;
+  }
   const p = appState.players.find(item => item.id === playerId);
   if (!p) return;
   p.nickname = document.getElementById('prof-nick').value.trim();
@@ -1700,6 +2127,7 @@ function openAddPlayerModal() {
 }
 
 function confirmAddKaderPlayer() {
+  if (!isCurrentUserAdmin()) return;
   const name = document.getElementById('new-kader-player-name').value.trim();
   if (!name) return;
   appState.players.push({
@@ -1709,7 +2137,8 @@ function confirmAddKaderPlayer() {
     role: 'Spieler',
     isEdel: false,
     isAdmin: false,
-    photo: ''
+    photo: '',
+    pin: ''
   });
   persistState();
   closeModal();
@@ -1719,6 +2148,8 @@ function confirmAddKaderPlayer() {
 
 async function deletePlayerFromKader(playerId) {
   if (!isCurrentUserAdmin()) return;
+  const target = appState.players.find(p => p.id === playerId);
+  if (target && target.name === 'Tino Schierstedt') return;
   appState.players = appState.players.filter(p => p.id !== playerId);
   await deleteMediaDoc('player_' + playerId);
   persistState();
@@ -2130,7 +2561,9 @@ function exportFullBackup() {
 Object.assign(window, turnierModule, {
   switchView, closeModal, manualSyncNow,
   openNotificationModal, updateNotifSetting, requestBrowserNotifPermission, checkVotingReminders,
-  openUserSwitcherModal, selectCurrentUser,
+  openUserSwitcherModal, openAccountModal, openUserSelectionModal, selectPlayerForLogin,
+  openPinSetupModal, confirmPinSetup, openPinVerifyModal, confirmPinVerify,
+  openChangeOwnPinModal, confirmChangeOwnPin, resetPlayerPinByAdmin, logoutCurrentUser,
   addPinboardPost, deletePinboardPost, openEditAboutModal, saveAboutText, uploadAboutPhoto, deleteAboutPhoto,
   setScheduleSubView, setLeagueFilter, castVote, toggleEventExpand, addEventComment,
   saveSyncUrl, openEditEventModal, saveEventModal, deleteEvent,
