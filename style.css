@@ -612,14 +612,13 @@ input:focus, select:focus, textarea:focus {
 
 .is-dragging {
   opacity: 0.55;
-  transform: scale(0.97);
-  border-color: var(--gold-bright) !important;
-  box-shadow: 0 0 0 2px var(--gold);
+  transform: scale(0.96);
+  filter: drop-shadow(0 0 14px rgba(250, 204, 21, 0.75)) !important;
 }
 
 .drag-target {
-  border-color: var(--green-light) !important;
-  background: var(--bg-card-2) !important;
+  transform: scale(1.03);
+  filter: drop-shadow(0 0 14px rgba(34, 197, 94, 0.8)) !important;
 }
 
 .avatar {
@@ -1117,261 +1116,474 @@ table.data-table th.num {
 }
 
 /* ========================================================================
-   11. ULTIMATE PLAYER CARDS (KADER & DETAIL-SHOWCASE)
+   11. PRO ULTIMATE DARTS CARDS (FUT-SCHILD-DESIGN + 6 KARTEN-EDITIONEN)
    ======================================================================== */
 .ultimate-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 11px;
+  gap: 12px;
 }
 
 @media (min-width: 640px) {
   .ultimate-grid {
     grid-template-columns: repeat(3, 1fr);
-    gap: 13px;
+    gap: 16px;
   }
 }
 
-.ult-card {
+/* Äußerer Schild-Rahmen (erzeugt die echte metallische Schild-Kontur) */
+.ult-shield-wrap {
+  --uc-border: linear-gradient(155deg, #fde047 0%, #b8860b 32%, #22c55e 66%, #fef08a 100%);
+  --uc-bg: radial-gradient(circle at 75% 18%, rgba(34, 197, 94, 0.42) 0%, transparent 52%),
+           radial-gradient(circle at 20% 82%, rgba(212, 175, 55, 0.22) 0%, transparent 52%),
+           linear-gradient(168deg, #16442c 0%, #0b2016 46%, #060d0a 100%);
+  --uc-accent: #facc15;
+  --uc-accent-soft: rgba(250, 204, 21, 0.45);
+  --uc-glow: rgba(34, 197, 94, 0.32);
+
   position: relative;
+  display: block;
   width: 100%;
-  border-radius: 16px 16px 22px 22px;
-  padding: 11px 10px 12px;
-  background: linear-gradient(165deg, #1b3628 0%, #101f18 46%, #0a120e 100%);
-  border: 1.5px solid rgba(212, 175, 55, 0.45);
-  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(250, 204, 21, 0.22);
-  color: var(--text-main);
+  padding: 0;
+  border: none;
+  background: transparent;
   cursor: pointer;
   font-family: inherit;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 7px;
-  overflow: hidden;
+  color: #ffffff;
+  text-align: left;
   user-select: none;
-  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.65));
+  transition: transform 0.16s ease, filter 0.16s ease;
 }
 
-.ult-card::before {
+.ult-shield-wrap:active {
+  transform: scale(0.97);
+}
+
+.ult-shield-wrap.is-me {
+  filter: drop-shadow(0 0 12px rgba(250, 204, 21, 0.45)) drop-shadow(0 12px 18px rgba(0, 0, 0, 0.65));
+}
+
+/* 6 wählbare Karten-Editionen (wie bei den echten Ultimate Darts Cards) */
+.ult-shield-wrap.theme-gold {
+  --uc-border: linear-gradient(150deg, #fff7c2 0%, #e6b835 35%, #8a6412 68%, #ffe785 100%);
+  --uc-bg: radial-gradient(circle at 75% 18%, rgba(250, 204, 21, 0.38) 0%, transparent 54%),
+           radial-gradient(circle at 18% 82%, rgba(212, 175, 55, 0.25) 0%, transparent 50%),
+           linear-gradient(168deg, #33270a 0%, #191408 48%, #090806 100%);
+  --uc-accent: #fde047;
+  --uc-accent-soft: rgba(253, 224, 71, 0.55);
+  --uc-glow: rgba(250, 204, 21, 0.36);
+}
+
+.ult-shield-wrap.theme-fire {
+  --uc-border: linear-gradient(150deg, #fecaca 0%, #ef4444 35%, #991b1b 68%, #facc15 100%);
+  --uc-bg: radial-gradient(circle at 76% 18%, rgba(239, 68, 68, 0.48) 0%, transparent 54%),
+           radial-gradient(circle at 20% 85%, rgba(249, 115, 22, 0.25) 0%, transparent 50%),
+           linear-gradient(168deg, #451014 0%, #1f0a0c 48%, #0b0708 100%);
+  --uc-accent: #fca5a5;
+  --uc-accent-soft: rgba(248, 113, 113, 0.55);
+  --uc-glow: rgba(239, 68, 68, 0.4);
+}
+
+.ult-shield-wrap.theme-ice {
+  --uc-border: linear-gradient(150deg, #e0f2fe 0%, #38bdf8 38%, #0369a1 72%, #bae6fd 100%);
+  --uc-bg: radial-gradient(circle at 76% 18%, rgba(56, 189, 248, 0.48) 0%, transparent 54%),
+           radial-gradient(circle at 20% 85%, rgba(99, 102, 241, 0.26) 0%, transparent 50%),
+           linear-gradient(168deg, #0c2d48 0%, #09192b 48%, #060b14 100%);
+  --uc-accent: #7dd3fc;
+  --uc-accent-soft: rgba(56, 189, 248, 0.55);
+  --uc-glow: rgba(56, 189, 248, 0.38);
+}
+
+.ult-shield-wrap.theme-toxic {
+  --uc-border: linear-gradient(150deg, #ecfccb 0%, #84cc16 38%, #15803d 72%, #bef264 100%);
+  --uc-bg: radial-gradient(circle at 75% 18%, rgba(132, 204, 22, 0.48) 0%, transparent 54%),
+           radial-gradient(circle at 18% 85%, rgba(34, 197, 94, 0.28) 0%, transparent 50%),
+           linear-gradient(168deg, #1b3b0e 0%, #0d1f0a 48%, #060c06 100%);
+  --uc-accent: #bef264;
+  --uc-accent-soft: rgba(163, 230, 53, 0.55);
+  --uc-glow: rgba(132, 204, 22, 0.38);
+}
+
+.ult-shield-wrap.theme-carbon {
+  --uc-border: linear-gradient(150deg, #f8fafc 0%, #94a3b8 35%, #334155 70%, #e2e8f0 100%);
+  --uc-bg: radial-gradient(circle at 75% 18%, rgba(148, 163, 184, 0.32) 0%, transparent 54%),
+           radial-gradient(circle at 20% 82%, rgba(226, 232, 240, 0.16) 0%, transparent 50%),
+           linear-gradient(168deg, #1e293b 0%, #0f172a 48%, #05080f 100%);
+  --uc-accent: #e2e8f0;
+  --uc-accent-soft: rgba(203, 213, 225, 0.45);
+  --uc-glow: rgba(148, 163, 184, 0.3);
+}
+
+.ult-shield-border {
+  width: 100%;
+  padding: 2.5px;
+  background: var(--uc-border);
+  clip-path: polygon(
+    9% 2.5%, 22% 0%, 78% 0%, 91% 2.5%, 100% 7.5%,
+    100% 84%, 85% 93%, 50% 100%, 15% 93%, 0% 84%,
+    0% 7.5%
+  );
+}
+
+.ult-shield-inner {
+  position: relative;
+  width: 100%;
+  background: var(--uc-bg);
+  clip-path: polygon(
+    9% 2.5%, 22% 0%, 78% 0%, 91% 2.5%, 100% 7.5%,
+    100% 84%, 85% 93%, 50% 100%, 15% 93%, 0% 84%,
+    0% 7.5%
+  );
+  padding: 10px 8px 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Subtiles diagonales Hologramm- & Lichtmuster im Hintergrund */
+.ult-shield-inner::before {
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at 50% 0%, rgba(250, 204, 21, 0.14) 0%, transparent 58%);
+  background:
+    repeating-linear-gradient(
+      -35deg,
+      rgba(255, 255, 255, 0.03) 0px,
+      rgba(255, 255, 255, 0.03) 2px,
+      transparent 2px,
+      transparent 9px
+    ),
+    linear-gradient(125deg, rgba(255, 255, 255, 0.14) 0%, transparent 34%, transparent 68%, rgba(255, 255, 255, 0.06) 100%);
   pointer-events: none;
+  z-index: 0;
 }
 
-.ult-card:active {
-  transform: scale(0.98);
-}
-
-.ult-card.is-me {
-  border-color: var(--gold-bright);
-  box-shadow: 0 0 0 1px var(--gold), 0 12px 26px rgba(212, 175, 55, 0.22);
-}
-
-.ult-card.is-edel {
-  background: linear-gradient(165deg, #253d29 0%, #16241b 45%, #11150c 100%);
-}
-
-.ult-card-top {
+/* Obere Sektion: Links Werte-Säule, rechts großes Portraitfoto */
+.ult-top-stage {
   position: relative;
   z-index: 1;
-  width: 100%;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-}
-
-.ult-tag {
-  font-size: 0.62rem;
-  font-weight: 900;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: rgba(9, 17, 13, 0.72);
-  border: 1px solid var(--border-light);
-  color: #86efac;
-}
-
-.ult-tag.gold {
-  color: var(--gold-bright);
-  border-color: var(--gold-border);
-  background: rgba(212, 175, 55, 0.16);
-}
-
-.ult-avatar-ring {
-  position: relative;
-  z-index: 1;
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
-  padding: 3px;
-  background: linear-gradient(135deg, var(--gold-bright), var(--green-light), var(--gold));
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
+  align-items: stretch;
+  min-height: 112px;
   margin-top: 2px;
 }
 
-.ult-avatar-inner {
-  width: 100%;
-  height: 100%;
+.ult-left-rail {
+  width: 38%;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 4px 2px 2px;
+  gap: 3px;
+  z-index: 2;
+}
+
+.ult-rating-val {
+  font-size: 1.48rem;
+  font-weight: 900;
+  line-height: 0.95;
+  letter-spacing: -0.03em;
+  color: var(--uc-accent);
+  text-shadow: 0 2px 10px var(--uc-glow);
+}
+
+.ult-rating-lbl {
+  font-size: 0.56rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.ult-rail-line {
+  width: 26px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--uc-accent-soft), transparent);
+  margin: 2px 0;
+}
+
+.ult-liga-chip {
+  font-size: 0.56rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.52);
+  border: 1px solid var(--uc-accent-soft);
+  color: #ffffff;
+  text-transform: uppercase;
+}
+
+.ult-crest-mini {
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
-  background: #0b1611;
+  background: rgba(0, 0, 0, 0.48);
+  border: 1px solid var(--uc-accent-soft);
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
-  font-weight: 900;
-  font-size: 1.25rem;
-  color: var(--gold-bright);
+  margin-top: 2px;
 }
 
-.ult-avatar-inner img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.ult-name {
-  position: relative;
-  z-index: 1;
-  font-size: 0.9rem;
-  font-weight: 900;
-  line-height: 1.15;
-  color: var(--text-main);
-  width: 100%;
-  word-break: break-word;
-}
-
-.ult-nick {
-  position: relative;
-  z-index: 1;
-  font-size: 0.7rem;
-  font-weight: 700;
-  color: var(--gold);
-  width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-height: 15px;
-}
-
-.ult-divider {
-  position: relative;
-  z-index: 1;
-  width: 82%;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--gold-border), transparent);
-}
-
-.ult-mini-stats {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  margin-top: auto;
-}
-
-.ult-stat-pill {
-  background: rgba(7, 13, 10, 0.65);
-  border: 1px solid rgba(51, 80, 66, 0.7);
-  border-radius: 8px;
-  padding: 4px 2px;
-  min-width: 0;
-}
-
-.ult-stat-lbl {
-  display: block;
+.ult-me-star {
   font-size: 0.56rem;
-  font-weight: 800;
-  color: var(--text-dim);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-}
-
-.ult-stat-val {
-  display: block;
-  font-size: 0.74rem;
   font-weight: 900;
-  color: var(--gold-bright);
-  white-space: nowrap;
+  background: var(--gold-bright);
+  color: #141002;
+  padding: 1px 5px;
+  border-radius: 999px;
+  margin-top: 2px;
+}
+
+/* Portrait-Container rechts (schmilzt weich in den Hintergrund) */
+.ult-portrait-box {
+  position: relative;
+  flex: 1;
+  min-height: 110px;
+  margin: -4px -4px -8px -8px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-/* Große Ultimate-Card-Ansicht im Modal */
-.ult-hero-card {
-  position: relative;
-  border-radius: 18px 18px 26px 26px;
-  padding: 18px 14px 16px;
-  background: linear-gradient(160deg, #1e3f2e 0%, #102018 45%, #09110d 100%);
-  border: 2px solid var(--gold);
-  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(250, 204, 21, 0.35);
-  text-align: center;
-  margin-bottom: 14px;
-  overflow: hidden;
-}
-
-.ult-hero-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at 50% -10%, rgba(250, 204, 21, 0.2) 0%, transparent 56%);
-  pointer-events: none;
-}
-
-.ult-hero-avatar {
-  position: relative;
-  z-index: 1;
-  width: 96px;
-  height: 96px;
-  border-radius: 50%;
-  padding: 4px;
-  margin: 4px auto 10px;
-  background: linear-gradient(135deg, var(--gold-bright), var(--green-light), var(--gold));
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
-}
-
-.ult-hero-stats-grid {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 7px;
-  margin-top: 12px;
-}
-
-.ult-hero-stat {
-  background: rgba(7, 13, 10, 0.72);
-  border: 1px solid var(--border-light);
-  border-radius: 10px;
-  padding: 8px 6px;
-  min-width: 0;
-}
-
-.ult-hero-stat-lbl {
+.ult-portrait-box img {
+  width: 100%;
+  height: 118px;
+  object-fit: cover;
+  object-position: top center;
   display: block;
-  font-size: 0.62rem;
-  font-weight: 800;
-  color: var(--text-muted);
+  -webkit-mask-image: linear-gradient(to bottom, #000 66%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 66%, transparent 100%);
+  filter: contrast(1.04) saturate(1.06);
+}
+
+.ult-portrait-fallback {
+  width: 78px;
+  height: 78px;
+  margin-bottom: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.58));
+  border: 1.5px solid var(--uc-accent-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.55rem;
+  font-weight: 900;
+  color: var(--uc-accent);
+  text-shadow: 0 3px 12px rgba(0, 0, 0, 0.8);
+}
+
+/* Metallisches Namensbanner in der Mitte */
+.ult-nameplate {
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  padding: 5px 4px 4px;
+  margin: 0 -2px 6px;
+  background: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.58) 18%, rgba(0, 0, 0, 0.58) 82%, transparent 100%);
+  border-top: 1px solid var(--uc-accent-soft);
+  border-bottom: 1px solid var(--uc-accent-soft);
+}
+
+.ult-player-name {
+  font-size: 0.82rem;
+  font-weight: 900;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  margin-bottom: 2px;
+  color: #ffffff;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
 }
 
-.ult-hero-stat-val {
-  display: block;
-  font-size: 0.9rem;
+.ult-player-nick {
+  font-size: 0.62rem;
+  font-weight: 800;
+  color: var(--uc-accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+  min-height: 12px;
+}
+
+/* Klassische 2-Spalten-Stats mit Mittellinie (FUT / Ultimate Darts Stil) */
+.ult-stats-split {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 1fr 1px 1fr;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px 4px;
+}
+
+.ult-stats-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ult-stats-divider {
+  width: 1px;
+  height: 100%;
+  min-height: 36px;
+  background: linear-gradient(to bottom, transparent, var(--uc-accent-soft), transparent);
+}
+
+.ult-stat-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 3px;
+  font-size: 0.72rem;
+  line-height: 1.15;
+}
+
+.ult-stat-num {
   font-weight: 900;
-  color: var(--gold-bright);
-  word-break: break-word;
+  color: var(--uc-accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 62%;
 }
 
+.ult-stat-key {
+  font-size: 0.56rem;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.75);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
+}
+
+/* Kleines Abschluss-Emblem in der unteren Schildspitze */
+.ult-bottom-tip {
+  position: relative;
+  z-index: 2;
+  margin-top: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 0.55rem;
+  font-weight: 900;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+/* ========================================================================
+   GROSSE ULTIMATE-CARD-ANSICHT IM MODAL (SHOWCASE)
+   ======================================================================== */
+.ult-hero-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.ult-shield-wrap.is-hero {
+  max-width: 315px;
+  cursor: default;
+  filter: drop-shadow(0 18px 30px rgba(0, 0, 0, 0.78)) drop-shadow(0 0 18px var(--uc-glow));
+}
+
+.ult-shield-wrap.is-hero:active {
+  transform: none;
+}
+
+.ult-shield-wrap.is-hero .ult-shield-border {
+  padding: 3.5px;
+}
+
+.ult-shield-wrap.is-hero .ult-shield-inner {
+  padding: 16px 14px 24px;
+}
+
+.ult-shield-wrap.is-hero .ult-top-stage {
+  min-height: 165px;
+}
+
+.ult-shield-wrap.is-hero .ult-rating-val {
+  font-size: 2.35rem;
+}
+
+.ult-shield-wrap.is-hero .ult-rating-lbl {
+  font-size: 0.68rem;
+}
+
+.ult-shield-wrap.is-hero .ult-liga-chip {
+  font-size: 0.68rem;
+  padding: 3px 8px;
+}
+
+.ult-shield-wrap.is-hero .ult-crest-mini {
+  width: 34px;
+  height: 34px;
+}
+
+.ult-shield-wrap.is-hero .ult-portrait-box {
+  min-height: 162px;
+  margin: -6px -4px -10px -8px;
+}
+
+.ult-shield-wrap.is-hero .ult-portrait-box img {
+  height: 174px;
+}
+
+.ult-shield-wrap.is-hero .ult-portrait-fallback {
+  width: 112px;
+  height: 112px;
+  font-size: 2.2rem;
+}
+
+.ult-shield-wrap.is-hero .ult-nameplate {
+  padding: 7px 8px 6px;
+  margin-bottom: 10px;
+}
+
+.ult-shield-wrap.is-hero .ult-player-name {
+  font-size: 1.18rem;
+  letter-spacing: 0.05em;
+}
+
+.ult-shield-wrap.is-hero .ult-player-nick {
+  font-size: 0.78rem;
+}
+
+.ult-shield-wrap.is-hero .ult-stats-split {
+  gap: 12px;
+  padding: 4px 10px 8px;
+}
+
+.ult-shield-wrap.is-hero .ult-stats-col {
+  gap: 6px;
+}
+
+.ult-shield-wrap.is-hero .ult-stat-line {
+  font-size: 0.92rem;
+}
+
+.ult-shield-wrap.is-hero .ult-stat-key {
+  font-size: 0.66rem;
+}
+
+.ult-shield-wrap.is-hero .ult-bottom-tip {
+  margin-top: 8px;
+  font-size: 0.64rem;
+}
+
+/* Bio-Infos unter der großen Sammelkarte */
 .ult-bio-grid {
   display: grid;
   gap: 8px;
@@ -1407,6 +1619,41 @@ table.data-table th.num {
   font-weight: 700;
   color: var(--text-main);
   word-break: break-word;
+}
+
+/* Farb-Vorschau-Auswahl im Bearbeiten-Dialog */
+.theme-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.theme-swatch-btn {
+  border: 1.5px solid var(--border-light);
+  border-radius: 9px;
+  padding: 7px 6px;
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.theme-swatch-btn.active {
+  border-color: var(--gold-bright);
+  background: var(--gold-bg);
+}
+
+.theme-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.5);
 }
 
 @media print {
