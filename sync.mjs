@@ -3,6 +3,7 @@ import { chromium } from 'playwright';
 
 const HHEDL_TABLE_URL = 'https://www.hhedl.de/tabellen.php?liga=4';
 const HHEDL_MATCHDAY_BASE = 'https://www.hhedl.de/spieltage.php?liga=4&spieltag=';
+const HHEDL_POKAL_URL = 'https://www.hhedl.de/pokal.php';
 const EDEL_TABLE_URL = 'https://portal.3k-darts.com/frontend/events/11/event/8561/table';
 const TEAM_NAME = 'Los Dartos';
 
@@ -21,6 +22,7 @@ function loadExistingData() {
   return {
     updatedAt: null,
     hhedl: { table: [], matches: [] },
+    pokal: { matches: [] },
     edel: { table: [], matches: [] }
   };
 }
@@ -84,7 +86,6 @@ async function scrapeHHEDLSchedule(page) {
       const url = `${HHEDL_MATCHDAY_BASE}${day}`;
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
 
-      // WICHTIG: Playwright erlaubt nur EIN Argument -> als Objekt übergeben
       const foundOnDay = await page.evaluate(({ teamName, matchday }) => {
         const results = [];
         const teamLower = teamName.toLowerCase();
@@ -100,7 +101,6 @@ async function scrapeHHEDLSchedule(page) {
           if (!txt.toLowerCase().includes(teamLower)) continue;
           if (!/\d{2}\.\d{2}\.\d{4}/.test(txt)) continue;
 
-          // Nur das innerste passende Element nehmen, um doppelte Treffer zu vermeiden
           const hasSmallerChild = Array.from(el.children).some(ch => {
             const ct = (ch.innerText || '').trim();
             return ct.toLowerCase().includes(teamLower) && /\d{2}\.\d{2}\.\d{4}/.test(ct);
@@ -121,7 +121,6 @@ async function scrapeHHEDLSchedule(page) {
             .map(l => l.replace(/\s+/g, ' ').trim())
             .filter(Boolean);
 
-          // Echtes Ergebnis suchen (nicht "Hinspiel X:Y")
           let score = '';
           for (const line of lines) {
             if (/hinspiel/i.test(line)) continue;
@@ -210,6 +209,162 @@ async function scrapeHHEDLSchedule(page) {
 
   console.log(`HHEDL Spielplan: ${matches.length} Spiele für ${TEAM_NAME} gefunden.`);
   return matches;
+}
+
+/**
+ * Liest die Pokalspiele auf hhedl.de/pokal.php aus und filtert
+ * die Begegnungen von Los Dartos heraus.
+ */
+async function scrapeHHEDLPokal(page) {
+  console.log('Lade HHEDL Pokal:', HHEDL_POKAL_URL);
+  await page.goto(HHEDL_POKAL_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.waitForTimeout(1000);
+
+  const pokalMatches = await page.evaluate((teamName) => {
+    const results = [];
+    const seen = new Set();
+    const teamLower = teamName.toLowerCase();
+    const bodyText = document.body ? (document.body.innerText || '') : '';
+    if (!bodyText.toLowerCase().includes(teamLower)) return results;
+
+    const toIso = (dd, mm, yyyy) => `${yyyy}-${mm}-${dd}`;
+
+    const extractDateRange = (str) => {
+      const fullRange = str.match(/(\d{2})\.(\d{2})\.(\d{4})\s*(?:-|–|bis|to)\s*(\d{2})\.(\d{2})\.(\d{4})/i);
+      if (fullRange) {
+        return {
+          startIso: toIso(fullRange[1], fullRange[2], fullRange[3]),
+          endIso: toIso(fullRange[4], fullRange[5], fullRange[6])
+        };
+      }
+      const shortEndRange = str.match(/(\d{2})\.(\d{2})\.(\d{4})\s*(?:-|–|bis|to)\s*(\d{2})\.(\d{2})\.?$/m) ||
+        str.match(/(\d{2})\.(\d{2})\.(\d{4})\s*(?:-|–|bis|to)\s*(\d{2})\.(\d{2})\b/);
+      if (shortEndRange) {
+        return {
+          startIso: toIso(shortEndRange[1], shortEndRange[2], shortEndRange[3]),
+          endIso: toIso(shortEndRange[4], shortEndRange[5], shortEndRange[3])
+        };
+      }
+      const singleFull = str.match(/(\d{2})\.(\d{2})\.(\d{4})/);
+      if (singleFull) {
+        const d = toIso(singleFull[1], singleFull[2], singleFull[3]);
+        return { startIso: d, endIso: '' };
+      }
+      return null;
+    };
+
+    const candidates = Array.from(document.querySelectorAll('tr, .card, .match, .game, .row, li, div'));
+    const matchedBlocks = [];
+
+    for (const el of candidates) {
+      const txt = (el.innerText || '').trim();
+      if (!txt || txt.length > 480 || txt.length < 12) continue;
+      if (!txt.toLowerCase().includes(teamLower)) continue;
+
+      const hasSmallerChild = Array.from(el.children).some(ch => {
+        const ct = (ch.innerText || '').trim();
+        return ct.toLowerCase().includes(teamLower) && ct.length >= 12;
+      });
+      if (!hasSmallerChild) matchedBlocks.push(txt);
+    }
+
+    const uniqueBlocks = Array.from(new Set(matchedBlocks));
+
+    for (const block of uniqueBlocks) {
+      const lines = block
+        .split('\n')
+        .map(l => l.replace(/\s+/g, ' ').trim())
+        .filter(Boolean);
+
+      const roundMatch = block.match(/(Runde\s*\d+(?:\s*\([^)]+\))?|Vorrunde|Achtelfinale|Viertelfinale|Halbfinale|Finale|Last\s*\d+)/i);
+      const roundLabel = roundMatch ? roundMatch[0].trim() : 'HHEDL Pokal';
+
+      const range = extractDateRange(block);
+      const startIso = range ? range.startIso : '2099-12-31';
+      const endIso = range ? range.endIso : '';
+
+      let score = '';
+      for (const line of lines) {
+        if (/hinspiel/i.test(line)) continue;
+        const sc = line.match(/^(\d+\s*[:\-]\s*\d+)$/);
+        if (sc) {
+          score = sc[1].replace(/\s+/g, '');
+          break;
+        }
+      }
+
+      const teamIdx = lines.findIndex(l => l.toLowerCase().includes(teamLower));
+      if (teamIdx === -1) continue;
+
+      const isMetaLine = (l) =>
+        /^(Mo|Di|Mi|Do|Fr|Sa|So)/i.test(l) ||
+        /\d{2}\.\d{2}\./.test(l) ||
+        /^(Runde|Vorrunde|Achtelfinale|Viertelfinale|Halbfinale|Finale|Last)/i.test(l) ||
+        /^\d+\s*[:\-]\s*\d+$/.test(l) ||
+        /^vs\.?$/i.test(l) ||
+        l === '-';
+
+      let home = '';
+      let away = '';
+
+      const sameLineSplit = lines[teamIdx].split(/\s+(?:-|–|vs\.?|\d+\s*[:\-]\s*\d+)\s+/i);
+      if (sameLineSplit.length >= 2) {
+        home = sameLineSplit[0].trim();
+        away = sameLineSplit[1].trim();
+      } else {
+        let prevTeam = '';
+        for (let i = teamIdx - 1; i >= 0; i--) {
+          if (!isMetaLine(lines[i])) {
+            prevTeam = lines[i];
+            break;
+          }
+        }
+        let nextTeam = '';
+        for (let i = teamIdx + 1; i < lines.length; i++) {
+          if (!isMetaLine(lines[i])) {
+            nextTeam = lines[i];
+            break;
+          }
+        }
+
+        if (!prevTeam && nextTeam) {
+          home = lines[teamIdx];
+          away = nextTeam;
+        } else if (prevTeam) {
+          home = prevTeam;
+          away = lines[teamIdx];
+        }
+      }
+
+      const isHome = home ? home.toLowerCase().includes(teamLower) : true;
+      const opponent = home && away
+        ? (isHome ? away : home)
+        : (lines.find((l, idx) => idx !== teamIdx && !isMetaLine(l)) || 'Pokalgegner offen');
+
+      const slug = `${roundLabel}-${startIso}-${opponent}`.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      if (seen.has(slug)) continue;
+      seen.add(slug);
+
+      results.push({
+        id: `pokal-${slug}`,
+        league: 'pokal',
+        roundLabel,
+        date: startIso,
+        dateEnd: endIso,
+        time: endIso ? 'Pokalwoche' : '19:30',
+        home: home || (isHome ? teamName : opponent),
+        away: away || (isHome ? opponent : teamName),
+        opponent,
+        isHome,
+        score
+      });
+    }
+
+    return results;
+  }, TEAM_NAME);
+
+  console.log(`HHEDL Pokal: ${pokalMatches.length} Spiele für ${TEAM_NAME} gefunden.`);
+  return pokalMatches;
 }
 
 /**
@@ -339,6 +494,7 @@ async function main() {
 
     let hhedlTable = existing.hhedl?.table || [];
     let hhedlMatches = existing.hhedl?.matches || [];
+    let pokalMatches = existing.pokal?.matches || [];
     let edelTable = existing.edel?.table || [];
     let edelMatches = existing.edel?.matches || [];
 
@@ -357,6 +513,13 @@ async function main() {
     }
 
     try {
+      const scrapedPokal = await scrapeHHEDLPokal(page);
+      if (scrapedPokal.length > 0) pokalMatches = scrapedPokal;
+    } catch (err) {
+      console.error('Fehler bei HHEDL Pokal:', err.message);
+    }
+
+    try {
       const edelData = await scrapeEDEL(page);
       if (edelData.table.length > 0) edelTable = edelData.table;
       if (edelData.matches.length > 0) edelMatches = edelData.matches;
@@ -369,11 +532,15 @@ async function main() {
       source: {
         hhedlTable: HHEDL_TABLE_URL,
         hhedlSchedule: HHEDL_MATCHDAY_BASE + '1..30',
+        hhedlPokal: HHEDL_POKAL_URL,
         edelTable: EDEL_TABLE_URL
       },
       hhedl: {
         table: hhedlTable,
         matches: hhedlMatches
+      },
+      pokal: {
+        matches: pokalMatches
       },
       edel: {
         table: edelTable,
