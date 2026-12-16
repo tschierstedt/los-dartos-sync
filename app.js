@@ -5,7 +5,7 @@
    Schritt 2: Persönlicher 4-stelliger PIN-Login & Profilschutz im Kader
    Schritt 3: Offizielles Ankündigungsfenster (Home) + Pro Ultimate Darts Cards
    Schritt 4: Kasse – Getränke-Monatsabrechnung mit 24er-Kisten-Umrechnung
-   Fix v16:   Kader-Karten als <div> statt <button> für 100% gleiche Breite
+   Schritt 5: OneSignal Web-Push Integration (SDK v16 + Spieler-Tags)
    ============================================================================ */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -27,6 +27,7 @@ const USER_AUTH_KEY = 'los_dartos_user_auth_v10';
 const SEEN_ANN_KEY = 'los_dartos_seen_announcement_v1';
 const DEFAULT_SYNC_URL = 'https://raw.githubusercontent.com/tschierstedt/los-dartos-sync/main/data.json';
 const FIREBASE_APP_ID = 'los-dartos-app';
+const ONESIGNAL_APP_ID = 'c543a4c6-6818-4c5a-9fec-b5b32f632479';
 
 const firebaseConfig = {
   apiKey: "AIzaSyAdaxmEL9TudtNkjqjEYDhuIMYHeJgp73M",
@@ -398,7 +399,6 @@ function ensureStateIntegrity(st) {
   if (!st.kasse) st.kasse = def.kasse;
   if (!Array.isArray(st.kasse.drinks) || !st.kasse.drinks.length) st.kasse.drinks = def.kasse.drinks;
 
-  // Einmalige Ergänzung von Krombacher Alkoholfrei 0,33l in bestehenden Daten
   if (!st.kasse.addedKrombacherAfV1) {
     const hasKrombacherAf = st.kasse.drinks.some(d =>
       d.id === 'd-krombacher-af' ||
@@ -413,7 +413,6 @@ function ensureStateIntegrity(st) {
     st.kasse.addedKrombacherAfV1 = true;
   }
 
-  // Sicherstellen, dass Krombacher & Astra standardmäßig 24er-Kiste gesetzt haben
   st.kasse.drinks.forEach(d => {
     if (typeof d.crateSize !== 'number') {
       const nm = String(d.name || '').toLowerCase();
@@ -464,7 +463,12 @@ const ui = {
   kasseUnlocked: false,
   kasseSubTab: 'buchen',
   kasseReportMonth: offsetISO(0).slice(0, 7),
-  isSyncingExternal: false
+  isSyncingExternal: false,
+  pushReady: false,
+  pushSupported: true,
+  pushOptedIn: false,
+  pushPermission: ('Notification' in window) ? Notification.permission : 'unsupported',
+  pushError: ''
 };
 
 function readLocalAuth() {
@@ -508,6 +512,135 @@ function canEditPlayer(playerId) {
   if (isCurrentUserAdmin()) return true;
   const p = appState.players.find(item => item.id === playerId);
   return Boolean(p && p.name === ui.currentUser);
+}
+
+/* ============================================================================
+   ONESIGNAL WEB-PUSH INTEGRATION (SDK v16 + SPIELER-TAGS)
+   ============================================================================ */
+let oneSignalInstance = null;
+
+function getAppBasePath() {
+  const path = window.location.pathname || '/';
+  if (path.endsWith('/')) return path;
+  return path.replace(/[^/]+$/, '');
+}
+
+function refreshPushUiIfModalOpen() {
+  const bd = document.getElementById('modalBackdrop');
+  const ct = document.getElementById('modalContent');
+  if (bd && bd.classList.contains('is-open') && ct && ct.querySelector('#os-push-status-box')) {
+    openNotificationModal();
+  }
+}
+
+function updatePushStateFromOneSignal(os) {
+  if (!os) return;
+  try {
+    ui.pushSupported = typeof os.Notifications?.isPushSupported === 'function'
+      ? os.Notifications.isPushSupported()
+      : ('Notification' in window && 'serviceWorker' in navigator);
+    ui.pushPermission = ('Notification' in window) ? Notification.permission : 'unsupported';
+    ui.pushOptedIn = Boolean(os.User?.PushSubscription?.optedIn);
+  } catch (e) {}
+  refreshPushUiIfModalOpen();
+}
+
+function syncOneSignalPlayerTags() {
+  if (!oneSignalInstance || !ui.pushReady) return;
+  const me = getCurrentPlayerObj();
+  if (!me) return;
+  try {
+    oneSignalInstance.User.addTags({
+      club: 'los-dartos',
+      player_id: me.id,
+      player_name: me.name,
+      is_edel: me.isEdel ? 'true' : 'false',
+      is_admin: isCurrentUserAdmin() ? 'true' : 'false'
+    });
+  } catch (err) {
+    console.warn('OneSignal Tags Hinweis:', err);
+  }
+}
+
+function initOneSignalPush() {
+  if (!('serviceWorker' in navigator)) {
+    ui.pushSupported = false;
+    return;
+  }
+
+  const basePath = getAppBasePath();
+  const swPath = (basePath === '/' ? '' : basePath.replace(/^\//, '')) + 'sw.js';
+
+  window.OneSignalDeferred = window.OneSignalDeferred || [];
+  window.OneSignalDeferred.push(async (OneSignal) => {
+    try {
+      await OneSignal.init({
+        appId: ONESIGNAL_APP_ID,
+        serviceWorkerParam: { scope: basePath },
+        serviceWorkerPath: swPath,
+        allowLocalhostAsSecureOrigin: true,
+        notifyButton: { enable: false }
+      });
+
+      oneSignalInstance = OneSignal;
+      ui.pushReady = true;
+      ui.pushError = '';
+      updatePushStateFromOneSignal(OneSignal);
+      syncOneSignalPlayerTags();
+
+      if (OneSignal.User?.PushSubscription?.addEventListener) {
+        OneSignal.User.PushSubscription.addEventListener('change', () => {
+          updatePushStateFromOneSignal(OneSignal);
+          syncOneSignalPlayerTags();
+        });
+      }
+      if (OneSignal.Notifications?.addEventListener) {
+        OneSignal.Notifications.addEventListener('permissionChange', () => {
+          updatePushStateFromOneSignal(OneSignal);
+        });
+      }
+    } catch (err) {
+      console.warn('OneSignal Init Hinweis:', err);
+      ui.pushError = err?.message || 'Push-Dienst konnte nicht initialisiert werden';
+      refreshPushUiIfModalOpen();
+    }
+  });
+}
+
+async function enableOneSignalPush() {
+  if (!oneSignalInstance || !ui.pushReady) {
+    showToast('Push-Dienst lädt noch – bitte kurz warten...');
+    return;
+  }
+  try {
+    await oneSignalInstance.Notifications.requestPermission();
+    if (Notification.permission === 'granted') {
+      await oneSignalInstance.User.PushSubscription.optIn();
+      updatePushStateFromOneSignal(oneSignalInstance);
+      syncOneSignalPlayerTags();
+      showToast('Push-Benachrichtigungen aktiviert! 🔔');
+    } else if (Notification.permission === 'denied') {
+      updatePushStateFromOneSignal(oneSignalInstance);
+      showToast('Push im Browser blockiert – bitte in den Website-Einstellungen erlauben.');
+    } else {
+      updatePushStateFromOneSignal(oneSignalInstance);
+      showToast('Push-Anfrage abgebrochen');
+    }
+  } catch (err) {
+    console.warn('OneSignal Opt-In Fehler:', err);
+    showToast('Push konnte nicht aktiviert werden');
+  }
+}
+
+async function disableOneSignalPush() {
+  if (!oneSignalInstance || !ui.pushReady) return;
+  try {
+    await oneSignalInstance.User.PushSubscription.optOut();
+    updatePushStateFromOneSignal(oneSignalInstance);
+    showToast('Push-Benachrichtigungen pausiert');
+  } catch (err) {
+    console.warn('OneSignal Opt-Out Fehler:', err);
+  }
 }
 
 /* ============================================================================
@@ -623,6 +756,7 @@ function ensureAuthenticatedSession() {
       ui.currentUser = player.name;
       renderActiveView();
       checkVotingReminders();
+      syncOneSignalPlayerTags();
       return;
     }
     if (player && !player.pin) {
@@ -991,7 +1125,7 @@ function manualSyncNow() {
 }
 
 /* ============================================================================
-   BENACHRICHTIGUNGEN & ABSTIMMUNGS-ERINNERUNG
+   BENACHRICHTIGUNGEN, ONESIGNAL PUSH & ABSTIMMUNGS-ERINNERUNG
    ============================================================================ */
 function triggerAppNotification(title, body) {
   showToast(`${title}: ${body}`);
@@ -1042,12 +1176,48 @@ function checkVotingReminders(forceNotify = false) {
 
 function openNotificationModal() {
   const cfg = appState.notifConfig;
-  const perm = ('Notification' in window) ? Notification.permission : 'unsupported';
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+
+  let pushBadge = '<span class="badge badge-muted">⏳ Verbinde...</span>';
+  let pushDesc = 'Verbinde mit dem Push-Dienst...';
+  let pushActionBtn = '';
+
+  if (!ui.pushSupported) {
+    pushBadge = '<span class="badge badge-red">Nicht unterstützt</span>';
+    pushDesc = isIOS && !isStandalone
+      ? 'Auf iPhones funktioniert Push erst, wenn du die App über „Teilen → Zum Home-Bildschirm“ installierst.'
+      : 'Dieser Browser unterstützt leider keine Push-Mitteilungen.';
+  } else if (ui.pushError) {
+    pushBadge = '<span class="badge badge-red">Hinweis</span>';
+    pushDesc = ui.pushError;
+  } else if (ui.pushPermission === 'denied') {
+    pushBadge = '<span class="badge badge-red">🚫 Blockiert</span>';
+    pushDesc = 'Benachrichtigungen sind in den Browser-Einstellungen blockiert. Bitte dort für diese Seite wieder erlauben.';
+  } else if (ui.pushReady && ui.pushOptedIn) {
+    pushBadge = '<span class="badge badge-green">✅ Aktiv</span>';
+    pushDesc = 'Du erhältst Vereins-Push-Nachrichten direkt aufs Handy – auch wenn die App geschlossen ist.';
+    pushActionBtn = `<button type="button" class="btn btn-red btn-sm" style="width:100%;" onclick="disableOneSignalPush()">🔕 Push auf diesem Handy pausieren</button>`;
+  } else if (ui.pushReady) {
+    pushBadge = '<span class="badge badge-gold">🔕 Aus</span>';
+    pushDesc = 'Aktiviere Push, damit du wichtige Vereins-Ansagen und Erinnerungen direkt aufs Sperrbildschirm-Display bekommst.';
+    pushActionBtn = `<button type="button" class="btn btn-green" style="width:100%;" onclick="enableOneSignalPush()">📲 Push aufs Handy aktivieren</button>`;
+  }
+
   openModal(`
-    <h3 style="margin:0 0 10px;">🔔 Benachrichtigungen &amp; Erinnerung</h3>
+    <h3 style="margin:0 0 10px;">🔔 Benachrichtigungen &amp; Push</h3>
     <div style="display:grid; gap:10px;">
+      <div id="os-push-status-box" class="tourney-box" style="margin:0; border-color:var(--gold-border);">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+          <strong style="font-size:0.88rem;">📲 Handy-Push (OneSignal)</strong>
+          ${pushBadge}
+        </div>
+        <p style="margin:0 0 10px; font-size:0.78rem; color:var(--text-muted);">${esc(pushDesc)}</p>
+        ${pushActionBtn}
+      </div>
+
       <label class="drink-row" style="cursor:pointer;">
-        <span><strong>Benachrichtigungen aktivieren</strong></span>
+        <span><strong>In-App Hinweise aktivieren</strong></span>
         <input type="checkbox" ${cfg.enabled ? 'checked' : ''} onchange="updateNotifSetting('enabled', this.checked)" style="width:20px; height:20px; accent-color:var(--gold);" />
       </label>
       <label class="drink-row" style="cursor:pointer;">
@@ -1068,11 +1238,8 @@ function openNotificationModal() {
           ${[1, 2, 3, 4, 5, 7, 10, 14, 21, 30].map(d => `<option value="${d}" ${Number(cfg.reminderDays) === d ? 'selected' : ''}>${d} ${d === 1 ? 'Tag' : 'Tage'} vorher</option>`).join('')}
         </select>
       </div>
-      <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        ${perm === 'default' ? `<button type="button" class="btn btn-green btn-sm" onclick="requestBrowserNotifPermission()">📲 Browser-Mitteilungen erlauben</button>` : ''}
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-top:4px;">
         <button type="button" class="btn btn-ghost btn-sm" onclick="checkVotingReminders(true)">⏰ Spiele jetzt prüfen</button>
-      </div>
-      <div style="display:flex; justify-content:flex-end; margin-top:4px;">
         <button type="button" class="btn btn-gold" onclick="closeModal()">Fertig</button>
       </div>
     </div>
@@ -1083,13 +1250,6 @@ function updateNotifSetting(key, val) {
   appState.notifConfig[key] = val;
   persistState();
   renderHome();
-}
-
-async function requestBrowserNotifPermission() {
-  if (!('Notification' in window)) return;
-  const res = await Notification.requestPermission();
-  showToast(res === 'granted' ? 'Browser-Benachrichtigungen aktiviert!' : 'Nicht erlaubt');
-  openNotificationModal();
 }
 
 /* ============================================================================
@@ -1249,6 +1409,7 @@ function confirmPinSetup(playerId) {
   closeModal(true);
   renderActiveView();
   checkVotingReminders();
+  syncOneSignalPlayerTags();
   showToast(`PIN gespeichert – willkommen, ${p.name.split(' ')[0]}! 🎯`);
 }
 
@@ -1306,6 +1467,7 @@ function confirmPinVerify(playerId) {
   closeModal(true);
   renderActiveView();
   checkVotingReminders();
+  syncOneSignalPlayerTags();
   showToast(`Willkommen zurück, ${p.name.split(' ')[0]}! 🎯`);
 }
 
@@ -2599,6 +2761,9 @@ function savePlayerProfile(playerId) {
   }
 
   persistState();
+  if (p.name === ui.currentUser) {
+    syncOneSignalPlayerTags();
+  }
   renderKader();
   openPlayerProfileModal(playerId);
   showToast('Ultimate Card gespeichert! 🃏');
@@ -3322,7 +3487,8 @@ function exportFullBackup() {
    ============================================================================ */
 Object.assign(window, turnierModule, {
   switchView, closeModal, manualSyncNow,
-  openNotificationModal, updateNotifSetting, requestBrowserNotifPermission, checkVotingReminders,
+  openNotificationModal, updateNotifSetting, checkVotingReminders,
+  enableOneSignalPush, disableOneSignalPush,
   openUserSwitcherModal, openAccountModal, openUserSelectionModal, selectPlayerForLogin,
   openPinSetupModal, confirmPinSetup, openPinVerifyModal, confirmPinVerify,
   openChangeOwnPinModal, confirmChangeOwnPin, resetPlayerPinByAdmin, logoutCurrentUser,
@@ -3342,4 +3508,5 @@ Object.assign(window, turnierModule, {
 window.addEventListener('DOMContentLoaded', () => {
   renderActiveView();
   initFirebaseLiveSync();
+  initOneSignalPush();
 });
