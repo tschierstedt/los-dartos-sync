@@ -1,4 +1,3 @@
-   LOS DARTOS – HAUPT-APP & CLOUD-SYNC (app.js)
    Schritt 1: Modularer Aufbau + Smarter Ladebildschirm mit Schreibsperre
               + Ausgelagerte Foto-Speicherung gegen das 1-MB-Firebase-Limit
    Schritt 2: Persönlicher 4-stelliger PIN-Login & Profilschutz im Kader
