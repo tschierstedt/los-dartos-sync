@@ -212,159 +212,316 @@ async function scrapeHHEDLSchedule(page) {
 }
 
 /**
- * Liest die Pokalspiele auf hhedl.de/pokal.php aus und filtert
- * die Begegnungen von Los Dartos heraus.
+ * Hilfsfunktion: Extrahiert alle Pokalspiele von Los Dartos aus der aktuell
+ * geladenen Seite (sowohl aus <table>-Zeilen als auch aus Karten/Div-Blöcken).
  */
-async function scrapeHHEDLPokal(page) {
-  console.log('Lade HHEDL Pokal:', HHEDL_POKAL_URL);
-  await page.goto(HHEDL_POKAL_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
-  await page.waitForTimeout(1000);
-
-  const pokalMatches = await page.evaluate((teamName) => {
+async function extractPokalMatchesFromCurrentPage(page, fallbackRound = '') {
+  return page.evaluate(({ teamName, fallbackRoundLabel }) => {
     const results = [];
     const seen = new Set();
     const teamLower = teamName.toLowerCase();
     const bodyText = document.body ? (document.body.innerText || '') : '';
     if (!bodyText.toLowerCase().includes(teamLower)) return results;
 
-    const toIso = (dd, mm, yyyy) => `${yyyy}-${mm}-${dd}`;
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth() + 1;
+
+    const inferYear = (mm) => {
+      const m = parseInt(mm, 10);
+      // Wenn wir im Herbst/Winter sind (Sep-Dez) und ein Termin im Jan-Jul liegt -> nächstes Jahr
+      if (currentMonth >= 9 && m <= 7) return currentYear + 1;
+      return currentYear;
+    };
+
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const toIso = (dd, mm, yyyy) => {
+      const y = String(yyyy).length === 2 ? 2000 + parseInt(yyyy, 10) : parseInt(yyyy, 10);
+      return `${y}-${pad2(mm)}-${pad2(dd)}`;
+    };
 
     const extractDateRange = (str) => {
-      const fullRange = str.match(/(\d{2})\.(\d{2})\.(\d{4})\s*(?:-|–|bis|to)\s*(\d{2})\.(\d{2})\.(\d{4})/i);
+      const fullRange = str.match(/(\d{1,2})\.(\d{1,2})\.(\d{2,4})\s*(?:-|–|bis|to)\s*(\d{1,2})\.(\d{1,2})\.(\d{2,4})/i);
       if (fullRange) {
         return {
           startIso: toIso(fullRange[1], fullRange[2], fullRange[3]),
           endIso: toIso(fullRange[4], fullRange[5], fullRange[6])
         };
       }
-      const shortEndRange = str.match(/(\d{2})\.(\d{2})\.(\d{4})\s*(?:-|–|bis|to)\s*(\d{2})\.(\d{2})\.?$/m) ||
-        str.match(/(\d{2})\.(\d{2})\.(\d{4})\s*(?:-|–|bis|to)\s*(\d{2})\.(\d{2})\b/);
+      const shortEndRange = str.match(/(\d{1,2})\.(\d{1,2})\.(\d{2,4})\s*(?:-|–|bis|to)\s*(\d{1,2})\.(\d{1,2})\.?/i);
       if (shortEndRange) {
         return {
           startIso: toIso(shortEndRange[1], shortEndRange[2], shortEndRange[3]),
           endIso: toIso(shortEndRange[4], shortEndRange[5], shortEndRange[3])
         };
       }
-      const singleFull = str.match(/(\d{2})\.(\d{2})\.(\d{4})/);
+      const singleFull = str.match(/(\d{1,2})\.(\d{1,2})\.(\d{2,4})/);
       if (singleFull) {
-        const d = toIso(singleFull[1], singleFull[2], singleFull[3]);
-        return { startIso: d, endIso: '' };
+        return { startIso: toIso(singleFull[1], singleFull[2], singleFull[3]), endIso: '' };
+      }
+      const singleShort = str.match(/\b(\d{1,2})\.(\d{1,2})\.(?!\d)/);
+      if (singleShort) {
+        const y = inferYear(singleShort[2]);
+        return { startIso: toIso(singleShort[1], singleShort[2], y), endIso: '' };
       }
       return null;
     };
 
-    const candidates = Array.from(document.querySelectorAll('tr, .card, .match, .game, .row, li, div'));
-    const matchedBlocks = [];
+    const extractTime = (str) => {
+      const m = str.match(/\b(\d{1,2}:\d{2})\b/);
+      return m ? m[1] : '';
+    };
 
-    for (const el of candidates) {
-      const txt = (el.innerText || '').trim();
-      if (!txt || txt.length > 480 || txt.length < 12) continue;
-      if (!txt.toLowerCase().includes(teamLower)) continue;
+    const extractScore = (str) => {
+      if (/hinspiel/i.test(str)) return '';
+      const m = str.match(/(?:^|\s)(\d{1,2}\s*:\s*\d{1,2})(?:\s|$)/);
+      return m ? m[1].replace(/\s+/g, '') : '';
+    };
 
-      const hasSmallerChild = Array.from(el.children).some(ch => {
-        const ct = (ch.innerText || '').trim();
-        return ct.toLowerCase().includes(teamLower) && ct.length >= 12;
-      });
-      if (!hasSmallerChild) matchedBlocks.push(txt);
-    }
-
-    const uniqueBlocks = Array.from(new Set(matchedBlocks));
-
-    for (const block of uniqueBlocks) {
-      const lines = block
-        .split('\n')
-        .map(l => l.replace(/\s+/g, ' ').trim())
-        .filter(Boolean);
-
-      const roundMatch = block.match(/(Runde\s*\d+(?:\s*\([^)]+\))?|Vorrunde|Achtelfinale|Viertelfinale|Halbfinale|Finale|Last\s*\d+)/i);
-      const roundLabel = roundMatch ? roundMatch[0].trim() : 'HHEDL Pokal';
-
-      const range = extractDateRange(block);
-      const startIso = range ? range.startIso : '2099-12-31';
-      const endIso = range ? range.endIso : '';
-
-      let score = '';
-      for (const line of lines) {
-        if (/hinspiel/i.test(line)) continue;
-        const sc = line.match(/^(\d+\s*[:\-]\s*\d+)$/);
-        if (sc) {
-          score = sc[1].replace(/\s+/g, '');
-          break;
+    const findNearestRoundLabel = (el) => {
+      const roundRegex = /(Runde\s*\d+(?:\s*\([^)]+\))?|Vorrunde|Qualifikation|Achtelfinale|Viertelfinale|Halbfinale|Finale|Last\s*\d+|\d+\.\s*Runde)/i;
+      let cur = el;
+      while (cur && cur !== document.body) {
+        let prev = cur.previousElementSibling;
+        while (prev) {
+          const t = (prev.innerText || '').replace(/\s+/g, ' ').trim();
+          const m = t.match(roundRegex);
+          if (m) return m[0].trim();
+          prev = prev.previousElementSibling;
         }
+        cur = cur.parentElement;
       }
-
-      const teamIdx = lines.findIndex(l => l.toLowerCase().includes(teamLower));
-      if (teamIdx === -1) continue;
-
-      const isMetaLine = (l) =>
-        /^(Mo|Di|Mi|Do|Fr|Sa|So)/i.test(l) ||
-        /\d{2}\.\d{2}\./.test(l) ||
-        /^(Runde|Vorrunde|Achtelfinale|Viertelfinale|Halbfinale|Finale|Last)/i.test(l) ||
-        /^\d+\s*[:\-]\s*\d+$/.test(l) ||
-        /^vs\.?$/i.test(l) ||
-        l === '-';
-
-      let home = '';
-      let away = '';
-
-      const sameLineSplit = lines[teamIdx].split(/\s+(?:-|–|vs\.?|\d+\s*[:\-]\s*\d+)\s+/i);
-      if (sameLineSplit.length >= 2) {
-        home = sameLineSplit[0].trim();
-        away = sameLineSplit[1].trim();
-      } else {
-        let prevTeam = '';
-        for (let i = teamIdx - 1; i >= 0; i--) {
-          if (!isMetaLine(lines[i])) {
-            prevTeam = lines[i];
-            break;
-          }
-        }
-        let nextTeam = '';
-        for (let i = teamIdx + 1; i < lines.length; i++) {
-          if (!isMetaLine(lines[i])) {
-            nextTeam = lines[i];
-            break;
-          }
-        }
-
-        if (!prevTeam && nextTeam) {
-          home = lines[teamIdx];
-          away = nextTeam;
-        } else if (prevTeam) {
-          home = prevTeam;
-          away = lines[teamIdx];
-        }
+      const pageHeading = Array.from(document.querySelectorAll('h1, h2, h3, h4, .title, .headline'))
+        .map(h => (h.innerText || '').replace(/\s+/g, ' ').trim())
+        .find(t => roundRegex.test(t));
+      if (pageHeading) {
+        const m = pageHeading.match(roundRegex);
+        if (m) return m[0].trim();
       }
+      return fallbackRoundLabel || 'HHEDL Pokal';
+    };
 
-      const isHome = home ? home.toLowerCase().includes(teamLower) : true;
-      const opponent = home && away
-        ? (isHome ? away : home)
-        : (lines.find((l, idx) => idx !== teamIdx && !isMetaLine(l)) || 'Pokalgegner offen');
+    const isMetaText = (t) => {
+      const s = (t || '').trim();
+      if (!s) return true;
+      if (/^(Mo|Di|Mi|Do|Fr|Sa|So)\.?,?$/i.test(s)) return true;
+      if (/^\d{1,2}\.\d{1,2}\.(\d{2,4})?/.test(s) && s.length <= 28) return true;
+      if (/^\d{1,2}:\d{2}(\s*Uhr)?$/i.test(s)) return true;
+      if (/^\d{1,2}\s*[:\-]\s*\d{1,2}$/.test(s)) return true;
+      if (/^(vs\.?|-|–|:|spielbericht|details|info)$/i.test(s)) return true;
+      if (/^(Runde\s*\d+|Vorrunde|Achtelfinale|Viertelfinale|Halbfinale|Finale|Last\s*\d+)$/i.test(s)) return true;
+      return false;
+    };
 
-      const slug = `${roundLabel}-${startIso}-${opponent}`.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      if (seen.has(slug)) continue;
+    const cleanTeamName = (name) =>
+      String(name || '')
+        .replace(/\s+/g, ' ')
+        .replace(/^[\s\-:]+|[\s\-:]+$/g, '')
+        .trim();
+
+    const pushMatch = ({ roundLabel, startIso, endIso, time, home, away, score }) => {
+      const hClean = cleanTeamName(home);
+      const aClean = cleanTeamName(away);
+      if (!hClean && !aClean) return;
+
+      const isHome = hClean ? hClean.toLowerCase().includes(teamLower) : true;
+      const opponent = hClean && aClean ? (isHome ? aClean : hClean) : (hClean || aClean);
+      if (!opponent || opponent.toLowerCase().includes(teamLower)) return;
+
+      const dateVal = startIso || '2099-12-31';
+      const slug = `${roundLabel}-${dateVal}-${opponent}`.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      if (seen.has(slug)) return;
       seen.add(slug);
 
       results.push({
         id: `pokal-${slug}`,
         league: 'pokal',
-        roundLabel,
-        date: startIso,
-        dateEnd: endIso,
-        time: endIso ? 'Pokalwoche' : '19:30',
-        home: home || (isHome ? teamName : opponent),
-        away: away || (isHome ? opponent : teamName),
+        roundLabel: roundLabel || 'HHEDL Pokal',
+        date: dateVal,
+        dateEnd: endIso || '',
+        time: time || (endIso ? 'Pokalwoche' : '19:30'),
+        home: hClean || (isHome ? teamName : opponent),
+        away: aClean || (isHome ? opponent : teamName),
         opponent,
         isHome,
-        score
+        score: score || ''
       });
+    };
+
+    // 1) Bevorzugt: Tabellenzeilen (<tr>) sauber über ihre <td>-Zellen auslesen
+    const rows = Array.from(document.querySelectorAll('table tr'));
+    for (const tr of rows) {
+      const rowText = (tr.innerText || '').replace(/\s+/g, ' ').trim();
+      if (!rowText || !rowText.toLowerCase().includes(teamLower)) continue;
+
+      const cells = Array.from(tr.querySelectorAll('td'))
+        .map(td => (td.innerText || '').replace(/\s+/g, ' ').trim())
+        .filter(Boolean);
+      if (cells.length < 2) continue;
+
+      const range = extractDateRange(rowText);
+      const time = extractTime(rowText);
+      const score = extractScore(rowText);
+      const roundLabel = findNearestRoundLabel(tr);
+
+      const teamCells = cells.filter(c => !isMetaText(c));
+      let home = '';
+      let away = '';
+
+      if (teamCells.length >= 2) {
+        const ourIdx = teamCells.findIndex(c => c.toLowerCase().includes(teamLower));
+        if (ourIdx === 0) {
+          home = teamCells[0];
+          away = teamCells[1];
+        } else if (ourIdx > 0) {
+          home = teamCells[ourIdx - 1];
+          away = teamCells[ourIdx];
+        }
+      } else if (teamCells.length === 1) {
+        const split = teamCells[0].split(/\s+(?:-|–|vs\.?)\s+/i);
+        if (split.length >= 2) {
+          home = split[0];
+          away = split[1];
+        }
+      }
+
+      if (home && away) {
+        pushMatch({
+          roundLabel,
+          startIso: range ? range.startIso : '',
+          endIso: range ? range.endIso : '',
+          time,
+          home,
+          away,
+          score
+        });
+      }
+    }
+
+    // 2) Fallback für Karten-/Div-Layouts, falls keine Tabellenzeile gegriffen hat
+    if (results.length === 0) {
+      const candidates = Array.from(document.querySelectorAll('.card, .match, .game, .row, li, div'));
+      const matchedEls = [];
+
+      for (const el of candidates) {
+        const txt = (el.innerText || '').trim();
+        if (!txt || txt.length > 520 || txt.length < 12) continue;
+        if (!txt.toLowerCase().includes(teamLower)) continue;
+
+        const hasSmallerCompleteChild = Array.from(el.children).some(ch => {
+          const ct = (ch.innerText || '').trim();
+          const hasDateOrScore = /\d{1,2}\.\d{1,2}\./.test(ct) || /\d+\s*:\s*\d+/.test(ct);
+          return ct.toLowerCase().includes(teamLower) && hasDateOrScore;
+        });
+        if (!hasSmallerCompleteChild) matchedEls.push(el);
+      }
+
+      for (const el of matchedEls) {
+        const block = (el.innerText || '').trim();
+        const lines = block
+          .split('\n')
+          .map(l => l.replace(/\s+/g, ' ').trim())
+          .filter(Boolean);
+
+        const range = extractDateRange(block);
+        const time = extractTime(block);
+        const score = extractScore(block);
+        const roundLabel = findNearestRoundLabel(el);
+
+        const teamIdx = lines.findIndex(l => l.toLowerCase().includes(teamLower));
+        if (teamIdx === -1) continue;
+
+        let home = '';
+        let away = '';
+        const sameLineSplit = lines[teamIdx].split(/\s+(?:-|–|vs\.?|\d+\s*[:\-]\s*\d+)\s+/i);
+        if (sameLineSplit.length >= 2) {
+          home = sameLineSplit[0];
+          away = sameLineSplit[1];
+        } else {
+          const prevTeam = [...lines.slice(0, teamIdx)].reverse().find(l => !isMetaText(l)) || '';
+          const nextTeam = lines.slice(teamIdx + 1).find(l => !isMetaText(l)) || '';
+          if (!prevTeam && nextTeam) {
+            home = lines[teamIdx];
+            away = nextTeam;
+          } else if (prevTeam) {
+            home = prevTeam;
+            away = lines[teamIdx];
+          }
+        }
+
+        if (home && away) {
+          pushMatch({
+            roundLabel,
+            startIso: range ? range.startIso : '',
+            endIso: range ? range.endIso : '',
+            time,
+            home,
+            away,
+            score
+          });
+        }
+      }
     }
 
     return results;
-  }, TEAM_NAME);
+  }, { teamName: TEAM_NAME, fallbackRoundLabel: fallbackRound });
+}
 
-  console.log(`HHEDL Pokal: ${pokalMatches.length} Spiele für ${TEAM_NAME} gefunden.`);
-  return pokalMatches;
+/**
+ * Liest alle Pokalrunden auf hhedl.de/pokal.php (inkl. Runden-Links & Dropdowns) aus
+ * und filtert die Begegnungen von Los Dartos heraus.
+ */
+async function scrapeHHEDLPokal(page) {
+  console.log('Lade HHEDL Pokal:', HHEDL_POKAL_URL);
+  await page.goto(HHEDL_POKAL_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.waitForTimeout(1000);
+
+  const allMatches = [];
+  const seenIds = new Set();
+
+  const collect = (list) => {
+    for (const m of list) {
+      const key = `${m.date}-${m.opponent}`.toLowerCase();
+      if (!seenIds.has(key)) {
+        seenIds.add(key);
+        allMatches.push(m);
+      }
+    }
+  };
+
+  // Startseite auslesen
+  collect(await extractPokalMatchesFromCurrentPage(page, 'HHEDL Pokal'));
+
+  // Eventuelle Runden-Links auf pokal.php entdecken (z. B. pokal.php?runde=1..8)
+  const roundLinks = await page.evaluate(() => {
+    const links = [];
+    const seenHref = new Set();
+    for (const a of Array.from(document.querySelectorAll('a[href*="pokal.php"]'))) {
+      const href = a.href;
+      const label = (a.innerText || '').replace(/\s+/g, ' ').trim();
+      if (!href || seenHref.has(href)) continue;
+      if (!href.includes('?')) continue;
+      seenHref.add(href);
+      links.push({ href, label });
+    }
+    return links.slice(0, 15);
+  });
+
+  if (roundLinks.length > 0) {
+    console.log(`HHEDL Pokal: ${roundLinks.length} Runden-Links gefunden, prüfe alle...`);
+    for (const rl of roundLinks) {
+      try {
+        await page.goto(rl.href, { waitUntil: 'domcontentloaded', timeout: 20000 });
+        await page.waitForTimeout(500);
+        collect(await extractPokalMatchesFromCurrentPage(page, rl.label));
+      } catch (err) {
+        console.warn(`Pokal-Runde übersprungen (${rl.href}):`, err.message);
+      }
+    }
+  }
+
+  console.log(`HHEDL Pokal: ${allMatches.length} Spiele für ${TEAM_NAME} gefunden.`);
+  return allMatches;
 }
 
 /**
