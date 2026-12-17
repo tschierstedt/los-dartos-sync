@@ -1,8 +1,9 @@
 {
-  "updatedAt": "2026-12-16T05:36:25.220Z",
+  "updatedAt": "2026-12-17T05:38:10.589Z",
   "source": {
     "hhedlTable": "https://www.hhedl.de/tabellen.php?liga=4",
     "hhedlSchedule": "https://www.hhedl.de/spieltage.php?liga=4&spieltag=1..30",
+    "hhedlPokal": "https://www.hhedl.de/pokal.php",
     "edelTable": "https://portal.3k-darts.com/frontend/events/11/event/8561/table"
   },
   "hhedl": {
@@ -473,6 +474,23 @@
         "away": "Los Dartos",
         "opponent": "Uetersener Hafensänger",
         "isHome": false,
+        "score": ""
+      }
+    ]
+  },
+  "pokal": {
+    "matches": [
+      {
+        "id": "pokal-hhedl-pokal-2099-12-31-",
+        "league": "pokal",
+        "roundLabel": "HHEDL Pokal",
+        "date": "2099-12-31",
+        "dateEnd": "",
+        "time": "19:30",
+        "home": "22.01. 3D DC Lohhof 3A Los Dartos",
+        "away": ": -",
+        "opponent": ": -",
+        "isHome": true,
         "score": ""
       }
     ]
