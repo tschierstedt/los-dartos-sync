@@ -7,6 +7,8 @@
    Schritt 4: Kasse – Getränke-Monatsabrechnung mit 24er-Kisten-Umrechnung
    Schritt 5: OneSignal Web-Push Integration (SDK v16 + Spieler-Tags)
    Schritt 6: Vergangene Spiele einklappbar + Direkte Abstimmung/Details auf Home
+   Schritt 7: HHEDL-Pokalspiele aus data.json & Spielplan-Filter
+   Schritt 8: Offizielle Ankündigungen im Benachrichtigungs-Center & Glocken-Badge
    ============================================================================ */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -205,6 +207,7 @@ function markAnnouncementRead(annId) {
     localStorage.setItem(SEEN_ANN_KEY, annId);
   } catch (e) {}
   renderHome();
+  updateHeaderNotifDot();
   showToast('Als gelesen markiert ✓');
 }
 
@@ -233,8 +236,21 @@ function formatCrateBreakdown(qty, crateSize = 24) {
 function isPastEvent(ev) {
   if (!ev) return false;
   const hasScore = Boolean(String(ev.score || '').trim());
-  const isBeforeToday = Boolean(ev.date && ev.date < offsetISO(0));
+  const today = offsetISO(0);
+  if (ev.dateEnd) {
+    return hasScore || ev.dateEnd < today;
+  }
+  const isBeforeToday = Boolean(ev.date && ev.date < today);
   return hasScore || isBeforeToday;
+}
+
+function formatEventDateLabel(ev) {
+  if (!ev) return '';
+  const startStr = fmtDate(ev.date);
+  if (ev.dateEnd && ev.dateEnd !== ev.date) {
+    return `${startStr} – ${fmtDate(ev.dateEnd)}`;
+  }
+  return `${startStr} · ${ev.time || '19:30'}`;
 }
 
 /* ============================================================================
@@ -299,7 +315,7 @@ function createDefaultState() {
     },
     players: JSON.parse(JSON.stringify(DEFAULT_PLAYERS)),
     aboutUs: {
-      text: 'Willkommen bei Los Dartos – der Dartsparte des TSV Sparrieshoop! Wir treten in der HHEDL (Staffel 3A) sowie in der EDEL an. Training und Heimspiele finden in unserem Clubheim Am Rosengarten statt. Neue Gesichter und Gastspieler sind jederzeit herzlich willkommen!',
+      text: 'Willkommen bei Los Dartos – der Dartsparte des TSV Sparrieshoop! Wir treten in der HHEDL (Staffel 3A), im Pokal sowie in der EDEL an. Training und Heimspiele finden in unserem Clubheim Am Rosengarten statt. Neue Gesichter und Gastspieler sind jederzeit herzlich willkommen!',
       photos: []
     },
     events: [],
@@ -324,6 +340,7 @@ function createDefaultState() {
     },
     notifConfig: {
       enabled: true,
+      announcements: true,
       pinboard: true,
       votes: true,
       reminderEnabled: true,
@@ -433,6 +450,7 @@ function ensureStateIntegrity(st) {
   if (!st.syncConfig) st.syncConfig = def.syncConfig;
   if (!st.syncConfig.url) st.syncConfig.url = DEFAULT_SYNC_URL;
   if (!st.notifConfig) st.notifConfig = def.notifConfig;
+  if (typeof st.notifConfig.announcements !== 'boolean') st.notifConfig.announcements = true;
   cleanupLegacyPlaceholders(st);
   return st;
 }
@@ -911,7 +929,13 @@ async function initFirebaseLiveSync() {
           } catch (e) {}
 
           if (cloudWriteAllowed && appState.notifConfig?.enabled) {
-            if (appState.announcement?.active && appState.announcement.id && appState.announcement.id !== prevAnnId && appState.announcement.author !== ui.currentUser) {
+            if (
+              appState.notifConfig?.announcements !== false &&
+              appState.announcement?.active &&
+              appState.announcement.id &&
+              appState.announcement.id !== prevAnnId &&
+              appState.announcement.author !== ui.currentUser
+            ) {
               triggerAppNotification('📢 Offizielle Vereins-Ansage', appState.announcement.title || appState.announcement.text.slice(0, 60));
             } else if (appState.pinboard.length > prevPins && appState.notifConfig?.pinboard) {
               const newest = appState.pinboard[0];
@@ -949,6 +973,7 @@ async function initFirebaseLiveSync() {
               hideLoadingOverlay();
             }
             renderActiveView();
+            updateHeaderNotifDot();
           }
         } catch (err) {
           console.warn('Remote-Parsing Fehler:', err);
@@ -1034,7 +1059,7 @@ function compressImageFile(file, maxDim = 360, quality = 0.78) {
 }
 
 /* ============================================================================
-   EXTERNE LIGEN-SYNCHRONISIERUNG (GITHUB DATA.JSON)
+   EXTERNE LIGEN- & POKAL-SYNCHRONISIERUNG (GITHUB DATA.JSON)
    ============================================================================ */
 async function runExternalSync(silent = true) {
   if (ui.isSyncingExternal) return;
@@ -1084,8 +1109,9 @@ async function runExternalSync(silent = true) {
     }
 
     const incoming = [
-      ...(data.hhedl?.matches || []).map(m => ({ ...m, league: 'hhedl' })),
-      ...(data.edel?.matches || []).map(m => ({ ...m, league: 'edel' }))
+      ...(data.hhedl?.matches || []).map(m => ({ ...m, league: m.league || 'hhedl' })),
+      ...(data.pokal?.matches || []).map(m => ({ ...m, league: 'pokal' })),
+      ...(data.edel?.matches || []).map(m => ({ ...m, league: m.league || 'edel' }))
     ];
 
     incoming.forEach(m => {
@@ -1093,19 +1119,24 @@ async function runExternalSync(silent = true) {
       const oppClean = (m.opponent || '').trim();
       if (!oppClean || oppClean.toLowerCase().includes('platzhalter') || oppClean.toLowerCase().includes('edel-gegner')) return;
 
+      const normLeague = (m.league === 'pokal' || m.league === 'edel' || m.league === 'hhedl') ? m.league : 'hhedl';
       const existing = appState.events.find(e =>
-        e.id === m.id || (e.league === m.league && e.date === m.date && e.opponent === oppClean)
+        e.id === m.id || (e.league === normLeague && e.date === m.date && e.opponent === oppClean)
       );
       if (existing) {
         if (m.score) existing.score = m.score;
         if (m.time) existing.time = m.time;
+        if (m.dateEnd) existing.dateEnd = m.dateEnd;
+        if (m.roundLabel || m.round) existing.roundLabel = m.roundLabel || m.round;
         if (typeof m.isHome === 'boolean') existing.isHome = m.isHome;
       } else {
         appState.events.push({
-          id: m.id || `ev-${m.league}-${m.date}-${Math.random().toString(36).slice(2, 6)}`,
-          league: m.league,
+          id: m.id || `ev-${normLeague}-${m.date}-${Math.random().toString(36).slice(2, 6)}`,
+          league: normLeague,
           date: m.date,
-          time: m.time || '19:30',
+          dateEnd: m.dateEnd || '',
+          roundLabel: m.roundLabel || m.round || '',
+          time: m.time || (normLeague === 'pokal' ? 'Pokalwoche' : '19:30'),
           opponent: oppClean,
           isHome: typeof m.isHome === 'boolean' ? m.isHome : true,
           score: m.score || '',
@@ -1120,7 +1151,7 @@ async function runExternalSync(silent = true) {
     persistState();
     renderActiveView();
     checkVotingReminders();
-    if (!silent) showToast('Spielplan & Tabellen aktualisiert!');
+    if (!silent) showToast('Spielplan, Pokal & Tabellen aktualisiert!');
   } catch (err) {
     if (!silent) showToast('Sync-Hinweis: ' + err.message);
   } finally {
@@ -1145,6 +1176,21 @@ function triggerAppNotification(title, body) {
   }
 }
 
+function getActiveAnnouncementNotification() {
+  const ann = appState.announcement;
+  if (!ann || !ann.active || (!ann.title && !ann.text) || !ann.id) return null;
+  const isUnread = getSeenAnnouncementId() !== ann.id;
+  return {
+    id: ann.id,
+    title: ann.title || 'Offizielle Vereins-Ansage',
+    text: ann.text || '',
+    level: ann.level || 'info',
+    author: ann.author || 'Vereinsleitung',
+    updatedAt: ann.updatedAt || '',
+    isUnread
+  };
+}
+
 function getOpenReminderEvents() {
   const cfg = appState.notifConfig || {};
   if (!cfg.enabled || !cfg.reminderEnabled || !ui.currentUser) return [];
@@ -1161,12 +1207,36 @@ function getOpenReminderEvents() {
   });
 }
 
+function updateHeaderNotifDot() {
+  const openEvents = getOpenReminderEvents();
+  const annNotif = getActiveAnnouncementNotification();
+  const hasUnreadAnn = Boolean(
+    annNotif &&
+    annNotif.isUnread &&
+    appState.notifConfig?.enabled &&
+    appState.notifConfig?.announcements !== false
+  );
+  const dot = document.getElementById('headerNotifDot');
+  if (dot) dot.classList.toggle('hidden', openEvents.length === 0 && !hasUnreadAnn);
+}
+
 function checkVotingReminders(forceNotify = false) {
   const openEvents = getOpenReminderEvents();
-  const dot = document.getElementById('headerNotifDot');
-  if (dot) dot.classList.toggle('hidden', openEvents.length === 0);
+  const annNotif = getActiveAnnouncementNotification();
+  const hasUnreadAnn = Boolean(
+    annNotif &&
+    annNotif.isUnread &&
+    appState.notifConfig?.enabled &&
+    appState.notifConfig?.announcements !== false
+  );
+
+  updateHeaderNotifDot();
 
   if (openEvents.length === 0) {
+    if (forceNotify && hasUnreadAnn) {
+      triggerAppNotification('📢 Ungelesene Vereins-Ansage', annNotif.title);
+      return;
+    }
     if (forceNotify) showToast('Alle anstehenden Spiele sind bereits abgestimmt! 🎯');
     return;
   }
@@ -1185,6 +1255,7 @@ function checkVotingReminders(forceNotify = false) {
 
 function openNotificationModal() {
   const cfg = appState.notifConfig;
+  const annNotif = getActiveAnnouncementNotification();
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
   const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
 
@@ -1213,9 +1284,28 @@ function openNotificationModal() {
     pushActionBtn = `<button type="button" class="btn btn-green" style="width:100%;" onclick="enableOneSignalPush()">📲 Push aufs Handy aktivieren</button>`;
   }
 
+  const announcementBoxHtml = annNotif ? `
+    <div class="tourney-box" style="margin:0; border-color:${annNotif.level === 'important' ? 'var(--red)' : 'var(--gold-border)'};">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
+        <strong style="font-size:0.88rem;">${annNotif.level === 'important' ? '🚨' : '📢'} ${esc(annNotif.title)}</strong>
+        <span class="badge ${annNotif.isUnread ? 'badge-gold' : 'badge-green'}">${annNotif.isUnread ? 'NEU' : 'Gelesen'}</span>
+      </div>
+      ${annNotif.text ? `<p style="margin:0 0 8px; font-size:0.8rem; color:var(--text-muted); white-space:pre-line;">${esc(annNotif.text)}</p>` : ''}
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span style="font-size:0.72rem; color:var(--text-dim);">Von ${esc(annNotif.author)}${annNotif.updatedAt ? ` · ${esc(annNotif.updatedAt)}` : ''}</span>
+        <div style="display:flex; gap:6px;">
+          ${annNotif.isUnread ? `<button type="button" class="btn btn-gold btn-sm" onclick="markAnnouncementRead('${esc(annNotif.id)}'); openNotificationModal();">✓ Gelesen</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal(); switchView('home');">Auf Home</button>
+        </div>
+      </div>
+    </div>
+  ` : '';
+
   openModal(`
     <h3 style="margin:0 0 10px;">🔔 Benachrichtigungen &amp; Push</h3>
     <div style="display:grid; gap:10px;">
+      ${announcementBoxHtml}
+
       <div id="os-push-status-box" class="tourney-box" style="margin:0; border-color:var(--gold-border);">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
           <strong style="font-size:0.88rem;">📲 Handy-Push (OneSignal)</strong>
@@ -1228,6 +1318,10 @@ function openNotificationModal() {
       <label class="drink-row" style="cursor:pointer;">
         <span><strong>In-App Hinweise aktivieren</strong></span>
         <input type="checkbox" ${cfg.enabled ? 'checked' : ''} onchange="updateNotifSetting('enabled', this.checked)" style="width:20px; height:20px; accent-color:var(--gold);" />
+      </label>
+      <label class="drink-row" style="cursor:pointer;">
+        <span>📢 Offizielle Vereins-Ankündigungen</span>
+        <input type="checkbox" ${cfg.announcements !== false ? 'checked' : ''} onchange="updateNotifSetting('announcements', this.checked)" style="width:20px; height:20px; accent-color:var(--gold);" />
       </label>
       <label class="drink-row" style="cursor:pointer;">
         <span>📌 Neue Pinnwand-Einträge</span>
@@ -1258,6 +1352,7 @@ function openNotificationModal() {
 function updateNotifSetting(key, val) {
   appState.notifConfig[key] = val;
   persistState();
+  updateHeaderNotifDot();
   renderHome();
 }
 
@@ -1742,7 +1837,7 @@ function openAnnouncementModal() {
   openModal(`
     <h3 style="margin:0 0 10px;">📢 Offizielle Vereins-Ankündigung</h3>
     <p style="font-size:0.8rem; color:var(--text-muted); margin:0 0 12px;">
-      Erscheint für alle Spieler prominent ganz oben auf der Startseite mit „NEU“-Markierung.
+      Erscheint für alle Spieler prominent ganz oben auf der Startseite und im Benachrichtigungs-Center mit „NEU“-Markierung.
     </p>
     <div style="display:grid; gap:10px;">
       <div>
@@ -1800,6 +1895,7 @@ function saveAnnouncement() {
   persistState();
   closeModal();
   renderHome();
+  updateHeaderNotifDot();
   showToast('Offizielle Ankündigung veröffentlicht! 📢');
 }
 
@@ -1809,6 +1905,7 @@ function hideAnnouncement() {
   appState.announcement.active = false;
   persistState();
   renderHome();
+  updateHeaderNotifDot();
   showToast('Ankündigung ausgeblendet');
 }
 
@@ -1818,6 +1915,7 @@ function renderHome() {
 
   const hhedlRow = (appState.tableHhedl || []).find(r => (r.team || '').toLowerCase().includes('los dartos'));
   const edelRow = (appState.tableEdel || []).find(r => (r.team || '').toLowerCase().includes('los dartos'));
+  const openPokalCount = appState.events.filter(e => e.league === 'pokal' && !isPastEvent(e)).length;
 
   document.getElementById('home-rank-badges').innerHTML = `
     <button type="button" class="rank-pill" onclick="switchView('spielplan'); setScheduleSubView('table');">
@@ -1828,6 +1926,12 @@ function renderHome() {
       <span class="rank-pill-label">🏆 EDEL</span>
       <span class="rank-pill-val">${edelRow ? `Platz ${edelRow.rank} (${edelRow.points} Pkt)` : 'Tabelle öffnen'}</span>
     </button>
+    ${openPokalCount > 0 ? `
+      <button type="button" class="rank-pill" onclick="switchView('spielplan'); setScheduleSubView('schedule'); setLeagueFilter('pokal');">
+        <span class="rank-pill-label">🏆 POKAL</span>
+        <span class="rank-pill-val">${openPokalCount} ${openPokalCount === 1 ? 'Runde' : 'Runden'} offen</span>
+      </button>
+    ` : ''}
   `;
 
   const admin = isCurrentUserAdmin();
@@ -1871,7 +1975,7 @@ function renderHome() {
         </h2>
         ${upcoming.length === 0
           ? '<div style="font-size:0.84rem; color:var(--text-muted);">Keine anstehenden Spiele eingetragen. Tippe oben auf 🔄 zum Aktualisieren.</div>'
-          : upcoming.map(ev => renderEventCardHtml(ev, true)).join('')}
+          : upcoming.map(ev => renderEventCardHtml(ev, true, 'home')).join('')}
       `;
     } else if (cardKey === 'pinboard') {
       cardEl.innerHTML = `
@@ -2023,7 +2127,7 @@ async function deleteAboutPhoto(idx) {
 }
 
 /* ============================================================================
-   TAB 2: SPIELPLAN, ABSTIMMUNGEN & TABELLE
+   TAB 2: SPIELPLAN, POKAL, ABSTIMMUNGEN & TABELLE
    ============================================================================ */
 function setScheduleSubView(sub) {
   ui.scheduleSubView = sub;
@@ -2083,6 +2187,12 @@ function addEventComment(eventId) {
   renderActiveView();
 }
 
+function getLeagueBadgeHtml(league) {
+  if (league === 'pokal') return '<span class="badge badge-gold">🏆 POKAL</span>';
+  if (league === 'edel') return '<span class="badge badge-gold">EDEL</span>';
+  return '<span class="badge badge-green">HHEDL</span>';
+}
+
 function renderEventCardHtml(ev, allowExpand = true, prefix = 'ev') {
   const votes = ev.votes || {};
   const yesList = Object.entries(votes).filter(([, v]) => v === 'yes').map(([k]) => k);
@@ -2098,9 +2208,10 @@ function renderEventCardHtml(ev, allowExpand = true, prefix = 'ev') {
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
         <div>
           <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-            <span class="badge ${ev.league === 'edel' ? 'badge-gold' : 'badge-green'}">${ev.league === 'edel' ? 'EDEL' : 'HHEDL'}</span>
+            ${getLeagueBadgeHtml(ev.league)}
+            ${ev.roundLabel ? `<span class="badge badge-muted">${esc(ev.roundLabel)}</span>` : ''}
             <span class="badge badge-muted">${ev.isHome ? '🏠 Heim' : '🚌 Auswärts'}</span>
-            <span style="font-size:0.78rem; color:var(--text-muted); font-weight:700;">${fmtDate(ev.date)} · ${esc(ev.time || '19:30')}</span>
+            <span style="font-size:0.78rem; color:var(--text-muted); font-weight:700;">${esc(formatEventDateLabel(ev))}</span>
           </div>
           <div style="font-weight:900; font-size:0.98rem; margin-top:4px;">
             ${ev.isHome ? `Los Dartos vs. ${esc(ev.opponent)}` : `${esc(ev.opponent)} vs. Los Dartos`}
@@ -2145,7 +2256,7 @@ function renderSpielplan() {
   document.getElementById('sp-sub-schedule').className = 'seg-btn ' + (ui.scheduleSubView === 'schedule' ? 'active' : '');
   document.getElementById('sp-sub-table').className = 'seg-btn ' + (ui.scheduleSubView === 'table' ? 'active' : '');
 
-  ['all', 'hhedl', 'edel'].forEach(lg => {
+  ['all', 'hhedl', 'pokal', 'edel'].forEach(lg => {
     const el = document.getElementById('lg-filter-' + lg);
     if (el) el.className = 'chip ' + (ui.leagueFilter === lg ? 'selected' : '');
   });
@@ -2194,7 +2305,7 @@ function renderSpielplan() {
   } else {
     let html = '';
 
-    if (ui.leagueFilter === 'all' || ui.leagueFilter === 'hhedl') {
+    if (ui.leagueFilter === 'all' || ui.leagueFilter === 'hhedl' || ui.leagueFilter === 'pokal') {
       html += `
         <div class="card">
           <h2 class="card-title"><span>🎯 Tabelle – HHEDL Staffel 3A</span></h2>
@@ -2277,8 +2388,10 @@ function openEditEventModal(eventId) {
   if (!isCurrentUserAdmin()) return;
   const ev = eventId ? appState.events.find(e => e.id === eventId) : {
     id: 'ev-' + Date.now(),
-    league: 'hhedl',
+    league: ui.leagueFilter === 'pokal' ? 'pokal' : 'hhedl',
     date: offsetISO(7),
+    dateEnd: '',
+    roundLabel: '',
     time: '19:30',
     opponent: '',
     isHome: true,
@@ -2287,13 +2400,14 @@ function openEditEventModal(eventId) {
     comments: []
   };
   openModal(`
-    <h3 style="margin:0 0 10px;">${eventId ? 'Spiel bearbeiten' : 'Neues Spiel anlegen'}</h3>
+    <h3 style="margin:0 0 10px;">${eventId ? 'Spiel / Pokalspiel bearbeiten' : 'Neues Spiel / Pokalspiel anlegen'}</h3>
     <div style="display:grid; gap:10px;">
       <div class="grid-2">
         <div>
-          <label class="field-label">Liga</label>
+          <label class="field-label">Wettbewerb</label>
           <select id="ev-ed-league">
             <option value="hhedl" ${ev.league === 'hhedl' ? 'selected' : ''}>HHEDL (3A)</option>
+            <option value="pokal" ${ev.league === 'pokal' ? 'selected' : ''}>🏆 HHEDL Pokal</option>
             <option value="edel" ${ev.league === 'edel' ? 'selected' : ''}>EDEL</option>
           </select>
         </div>
@@ -2307,12 +2421,22 @@ function openEditEventModal(eventId) {
       </div>
       <div class="grid-2">
         <div>
-          <label class="field-label">Datum</label>
+          <label class="field-label">Datum / Wochenstart</label>
           <input type="date" id="ev-ed-date" value="${esc(ev.date)}" />
         </div>
         <div>
-          <label class="field-label">Uhrzeit</label>
-          <input type="time" id="ev-ed-time" value="${esc(ev.time || '19:30')}" />
+          <label class="field-label">Wochenende (optional bei Pokal)</label>
+          <input type="date" id="ev-ed-date-end" value="${esc(ev.dateEnd || '')}" />
+        </div>
+      </div>
+      <div class="grid-2">
+        <div>
+          <label class="field-label">Uhrzeit / Hinweis</label>
+          <input type="text" id="ev-ed-time" value="${esc(ev.time || '19:30')}" placeholder="z. B. 19:30 oder Pokalwoche" />
+        </div>
+        <div>
+          <label class="field-label">Runde (optional)</label>
+          <input type="text" id="ev-ed-round" value="${esc(ev.roundLabel || '')}" placeholder="z. B. Runde 4 · Last 64" />
         </div>
       </div>
       <div>
@@ -2341,11 +2465,14 @@ function saveEventModal(id, isExisting) {
     showToast('Bitte Gegner eingeben');
     return;
   }
+  const leagueVal = document.getElementById('ev-ed-league').value;
   const data = {
-    league: document.getElementById('ev-ed-league').value,
+    league: leagueVal,
     isHome: document.getElementById('ev-ed-home').value === 'true',
     date: document.getElementById('ev-ed-date').value || offsetISO(0),
-    time: document.getElementById('ev-ed-time').value || '19:30',
+    dateEnd: (document.getElementById('ev-ed-date-end')?.value || '').trim(),
+    roundLabel: (document.getElementById('ev-ed-round')?.value || '').trim(),
+    time: (document.getElementById('ev-ed-time').value || '').trim() || (leagueVal === 'pokal' ? 'Pokalwoche' : '19:30'),
     opponent: opp,
     score: document.getElementById('ev-ed-score').value.trim()
   };
@@ -3529,7 +3656,7 @@ function exportFullBackup() {
    ============================================================================ */
 Object.assign(window, turnierModule, {
   switchView, closeModal, manualSyncNow,
-  openNotificationModal, updateNotifSetting, checkVotingReminders,
+  openNotificationModal, updateNotifSetting, checkVotingReminders, updateHeaderNotifDot,
   enableOneSignalPush, disableOneSignalPush,
   openUserSwitcherModal, openAccountModal, openUserSelectionModal, selectPlayerForLogin,
   openPinSetupModal, confirmPinSetup, openPinVerifyModal, confirmPinVerify,
