@@ -1,4 +1,3 @@
-app_js_code = r'''/* ============================================================================
    LOS DARTOS – HAUPT-APP & CLOUD-SYNC (app.js)
    Schritt 1: Modularer Aufbau + Smarter Ladebildschirm mit Schreibsperre
               + Ausgelagerte Foto-Speicherung gegen das 1-MB-Firebase-Limit
@@ -4395,27 +4394,3 @@ Object.assign(window, turnierModule, {
   openKasseBookingModal, changeKasseDrink, toggleKassePaid,
   settleKasseEvening, clearKasseEvening, saveKassePin, updateKasseDrinkPrice, exportFullBackup
 });
-
-window.addEventListener('DOMContentLoaded', () => {
-  renderActiveView();
-  initFirebaseLiveSync();
-  initOneSignalPush();
-});
-'''
-
-with open("app.js", "w", encoding="utf-8") as f:
-    f.write(app_js_code.lstrip())
-
-import os, subprocess
-size = os.path.getsize("app.js")
-lines = app_js_code.lstrip().count("\n") + 1
-print(f"app.js gespeichert: {lines} Zeilen, {size} Bytes")
-
-# Optional: Syntax-Check mit node falls installiert
-try:
-    res = subprocess.run(["node", "--check", "app.js"], capture_output=True, text=True)
-    print("Node syntax check exit:", res.returncode)
-    if res.stderr:
-        print("STDERR:", res.stderr)
-except FileNotFoundError:
-    print("node nicht verfügbar, überspringe node --check")
