@@ -1,4 +1,4 @@
-   Schritt 1: Modularer Aufbau + Smarter Ladebildschirm mit Schreibsperre
+   /*Schritt 1: Modularer Aufbau + Smarter Ladebildschirm mit Schreibsperre
               + Ausgelagerte Foto-Speicherung gegen das 1-MB-Firebase-Limit
    Schritt 2: Persönlicher 4-stelliger PIN-Login & Profilschutz im Kader
    Schritt 3: Offizielles Ankündigungsfenster (Home) + Pro Ultimate Darts Cards
