@@ -4,7 +4,7 @@
   "description": "Vereins-App der Los Dartos (TSV Sparrieshoop) mit Spielplan, Live-Tabelle, Kader, Turnier-Manager und Kasse.",
   "start_url": "./index.html",
   "scope": "./",
-  "display": "standalone",
+  "display": "fullscreen",
   "orientation": "portrait",
   "background_color": "#070d0a",
   "theme_color": "#070d0a",
