@@ -7,8 +7,10 @@
    Schritt 4: Kasse – Getränke-Monatsabrechnung mit 24er-Kisten-Umrechnung
    Schritt 5: OneSignal Web-Push Integration (SDK v16 + Spieler-Tags)
    Schritt 6: Vergangene Spiele einklappbar + Direkte Abstimmung/Details auf Home
-   Schritt 7: HHEDL-Pokalspiele aus data.json & Spielplan-Filter
+   Schritt 7: Komplettes Pokal-System im Spielplan & Tabellen-Tab
    Schritt 8: Offizielle Ankündigungen im Benachrichtigungs-Center & Glocken-Badge
+   Schritt 9: Nur 1 nächstes Spiel auf Home + Box "Anstehende Termine"
+              inkl. Benachrichtigungen & Mehrfach-/Serien-Generator
    ============================================================================ */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -124,6 +126,28 @@ function offsetISO(days = 0) {
   const d = new Date(Date.now() + days * 86400000);
   const off = d.getTimezoneOffset();
   return new Date(d.getTime() - off * 60000).toISOString().slice(0, 10);
+}
+
+function addDaysISO(isoDate, days = 0) {
+  const base = isoDate && /^\d{4}-\d{2}-\d{2}$/.test(isoDate)
+    ? new Date(`${isoDate}T12:00:00`)
+    : new Date(`${offsetISO(0)}T12:00:00`);
+  const d = new Date(base.getTime() + days * 86400000);
+  const off = d.getTimezoneOffset();
+  return new Date(d.getTime() - off * 60000).toISOString().slice(0, 10);
+}
+
+function addMonthsISO(isoDate, monthsToAdd = 1) {
+  const parts = String(isoDate || offsetISO(0)).split('-').map(n => parseInt(n, 10));
+  if (parts.length !== 3 || parts.some(isNaN)) return offsetISO(0);
+  const year = parts[0];
+  const monthIdx = parts[1] - 1 + monthsToAdd;
+  const day = parts[2];
+  const targetYear = year + Math.floor(monthIdx / 12);
+  const targetMonth = ((monthIdx % 12) + 12) % 12;
+  const maxDayInMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+  const safeDay = Math.min(day, maxDayInMonth);
+  return `${String(targetYear).padStart(4, '0')}-${String(targetMonth + 1).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
 }
 
 function fmtDate(iso) {
@@ -244,6 +268,11 @@ function isPastEvent(ev) {
   return hasScore || isBeforeToday;
 }
 
+function isPastAppointment(apt) {
+  if (!apt || !apt.date) return false;
+  return apt.date < offsetISO(0);
+}
+
 function formatEventDateLabel(ev) {
   if (!ev) return '';
   const startStr = fmtDate(ev.date);
@@ -251,6 +280,20 @@ function formatEventDateLabel(ev) {
     return `${startStr} – ${fmtDate(ev.dateEnd)}`;
   }
   return `${startStr} · ${ev.time || '19:30'}`;
+}
+
+function evaluatePokalOutcome(ev) {
+  const raw = String(ev?.score || '').trim();
+  if (!raw) return { status: 'open', label: 'Offen', badgeClass: 'badge-gold' };
+  const m = raw.match(/(\d+)\s*[:\-]\s*(\d+)/);
+  if (!m) return { status: 'played', label: raw, badgeClass: 'badge-muted' };
+  const left = parseInt(m[1], 10);
+  const right = parseInt(m[2], 10);
+  const our = ev.isHome ? left : right;
+  const opp = ev.isHome ? right : left;
+  if (our > opp) return { status: 'win', label: `✓ Weiter (${raw})`, badgeClass: 'badge-green' };
+  if (our < opp) return { status: 'loss', label: `✕ Raus (${raw})`, badgeClass: 'badge-red' };
+  return { status: 'draw', label: raw, badgeClass: 'badge-muted' };
 }
 
 /* ============================================================================
@@ -301,9 +344,9 @@ function getAboutPhotoSrc(entry) {
 
 function createDefaultState() {
   return {
-    schemaVersion: 14,
+    schemaVersion: 15,
     cleanedPlaceholdersV1: true,
-    homeCardOrder: ['games', 'pinboard', 'about'],
+    homeCardOrder: ['games', 'appointments', 'pinboard', 'about'],
     announcement: {
       active: false,
       id: '',
@@ -313,12 +356,17 @@ function createDefaultState() {
       author: '',
       updatedAt: ''
     },
+    pokalMeta: {
+      competitionName: 'HHEDL Pokal',
+      note: 'Pokalspiele finden in der jeweiligen Pokalwoche bzw. nach Absprache im Clubheim oder beim Gegner statt.'
+    },
     players: JSON.parse(JSON.stringify(DEFAULT_PLAYERS)),
     aboutUs: {
       text: 'Willkommen bei Los Dartos – der Dartsparte des TSV Sparrieshoop! Wir treten in der HHEDL (Staffel 3A), im Pokal sowie in der EDEL an. Training und Heimspiele finden in unserem Clubheim Am Rosengarten statt. Neue Gesichter und Gastspieler sind jederzeit herzlich willkommen!',
       photos: []
     },
     events: [],
+    appointments: [],
     pinboard: [],
     tableHhedl: [],
     tableEdel: [],
@@ -341,6 +389,7 @@ function createDefaultState() {
     notifConfig: {
       enabled: true,
       announcements: true,
+      appointments: true,
       pinboard: true,
       votes: true,
       reminderEnabled: true,
@@ -413,10 +462,20 @@ function ensureStateIntegrity(st) {
   if (!st.announcement || typeof st.announcement !== 'object') {
     st.announcement = def.announcement;
   }
-  if (!Array.isArray(st.homeCardOrder) || st.homeCardOrder.length < 3) st.homeCardOrder = def.homeCardOrder;
+  if (!st.pokalMeta || typeof st.pokalMeta !== 'object') {
+    st.pokalMeta = def.pokalMeta;
+  }
+  if (!Array.isArray(st.homeCardOrder) || st.homeCardOrder.length < 3) {
+    st.homeCardOrder = def.homeCardOrder;
+  } else if (!st.homeCardOrder.includes('appointments')) {
+    const gamesIdx = st.homeCardOrder.indexOf('games');
+    if (gamesIdx >= 0) st.homeCardOrder.splice(gamesIdx + 1, 0, 'appointments');
+    else st.homeCardOrder.unshift('appointments');
+  }
   if (!st.aboutUs) st.aboutUs = def.aboutUs;
   if (!Array.isArray(st.aboutUs.photos)) st.aboutUs.photos = [];
   if (!Array.isArray(st.events)) st.events = [];
+  if (!Array.isArray(st.appointments)) st.appointments = [];
   if (!Array.isArray(st.pinboard)) st.pinboard = [];
   if (!Array.isArray(st.tableHhedl)) st.tableHhedl = [];
   if (!Array.isArray(st.tableEdel)) st.tableEdel = [];
@@ -451,6 +510,7 @@ function ensureStateIntegrity(st) {
   if (!st.syncConfig.url) st.syncConfig.url = DEFAULT_SYNC_URL;
   if (!st.notifConfig) st.notifConfig = def.notifConfig;
   if (typeof st.notifConfig.announcements !== 'boolean') st.notifConfig.announcements = true;
+  if (typeof st.notifConfig.appointments !== 'boolean') st.notifConfig.appointments = true;
   cleanupLegacyPlaceholders(st);
   return st;
 }
@@ -467,7 +527,9 @@ const ui = {
   scheduleSubView: 'schedule',
   leagueFilter: 'all',
   pastEventsExpanded: false,
+  pastAppointmentsExpanded: false,
   expandedEvents: {},
+  expandedAppointments: {},
   tourneyName: 'Vereinsturnier',
   tourneyCategory: 'single',
   tourneyMode: 'swiss',
@@ -922,6 +984,7 @@ async function initFirebaseLiveSync() {
           const parsed = ensureStateIntegrity(JSON.parse(remoteData.payload));
           isApplyingRemote = true;
           const prevPins = appState.pinboard.length;
+          const prevAptsCount = (appState.appointments || []).length;
           const prevAnnId = appState.announcement?.id || '';
           appState = parsed;
           try {
@@ -937,6 +1000,18 @@ async function initFirebaseLiveSync() {
               appState.announcement.author !== ui.currentUser
             ) {
               triggerAppNotification('📢 Offizielle Vereins-Ansage', appState.announcement.title || appState.announcement.text.slice(0, 60));
+            } else if (
+              appState.notifConfig?.appointments !== false &&
+              (appState.appointments || []).length > prevAptsCount
+            ) {
+              const newestApt = appState.appointments[0];
+              if (newestApt && newestApt.createdBy !== ui.currentUser) {
+                const diff = appState.appointments.length - prevAptsCount;
+                const label = diff > 1
+                  ? `${diff} neue Termine angelegt (${newestApt.title})`
+                  : `${newestApt.title} (${fmtDate(newestApt.date)})`;
+                triggerAppNotification('📆 Neuer Vereins-Termin', label);
+              }
             } else if (appState.pinboard.length > prevPins && appState.notifConfig?.pinboard) {
               const newest = appState.pinboard[0];
               if (newest && newest.author !== ui.currentUser) {
@@ -1075,6 +1150,13 @@ async function runExternalSync(silent = true) {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
 
+    if (data.pokal && typeof data.pokal.note === 'string' && data.pokal.note.trim()) {
+      appState.pokalMeta.note = data.pokal.note.trim();
+    }
+    if (data.pokal && typeof data.pokal.competitionName === 'string' && data.pokal.competitionName.trim()) {
+      appState.pokalMeta.competitionName = data.pokal.competitionName.trim();
+    }
+
     if (data.hhedl && Array.isArray(data.hhedl.table) && data.hhedl.table.length > 0) {
       appState.tableHhedl = data.hhedl.table.map((r, i) => ({
         rank: r.rank || (i + 1),
@@ -1128,6 +1210,7 @@ async function runExternalSync(silent = true) {
         if (m.time) existing.time = m.time;
         if (m.dateEnd) existing.dateEnd = m.dateEnd;
         if (m.roundLabel || m.round) existing.roundLabel = m.roundLabel || m.round;
+        if (m.deadline) existing.pokalDeadline = m.deadline;
         if (typeof m.isHome === 'boolean') existing.isHome = m.isHome;
       } else {
         appState.events.push({
@@ -1135,7 +1218,8 @@ async function runExternalSync(silent = true) {
           league: normLeague,
           date: m.date,
           dateEnd: m.dateEnd || '',
-          roundLabel: m.roundLabel || m.round || '',
+          roundLabel: m.roundLabel || m.round || (normLeague === 'pokal' ? 'Pokalrunde' : ''),
+          pokalDeadline: m.deadline || '',
           time: m.time || (normLeague === 'pokal' ? 'Pokalwoche' : '19:30'),
           opponent: oppClean,
           isHome: typeof m.isHome === 'boolean' ? m.isHome : true,
@@ -1207,8 +1291,22 @@ function getOpenReminderEvents() {
   });
 }
 
+function getOpenReminderAppointments() {
+  const cfg = appState.notifConfig || {};
+  if (!cfg.enabled || cfg.appointments === false || !ui.currentUser) return [];
+  const today = offsetISO(0);
+  const limitDate = offsetISO(Number(cfg.reminderDays || 3));
+
+  return (appState.appointments || []).filter(apt => {
+    if (!apt.date || apt.date < today || apt.date > limitDate) return false;
+    const myVote = apt.votes ? apt.votes[ui.currentUser] : '';
+    return !myVote;
+  });
+}
+
 function updateHeaderNotifDot() {
   const openEvents = getOpenReminderEvents();
+  const openApts = getOpenReminderAppointments();
   const annNotif = getActiveAnnouncementNotification();
   const hasUnreadAnn = Boolean(
     annNotif &&
@@ -1217,11 +1315,12 @@ function updateHeaderNotifDot() {
     appState.notifConfig?.announcements !== false
   );
   const dot = document.getElementById('headerNotifDot');
-  if (dot) dot.classList.toggle('hidden', openEvents.length === 0 && !hasUnreadAnn);
+  if (dot) dot.classList.toggle('hidden', openEvents.length === 0 && openApts.length === 0 && !hasUnreadAnn);
 }
 
 function checkVotingReminders(forceNotify = false) {
   const openEvents = getOpenReminderEvents();
+  const openApts = getOpenReminderAppointments();
   const annNotif = getActiveAnnouncementNotification();
   const hasUnreadAnn = Boolean(
     annNotif &&
@@ -1232,12 +1331,12 @@ function checkVotingReminders(forceNotify = false) {
 
   updateHeaderNotifDot();
 
-  if (openEvents.length === 0) {
+  if (openEvents.length === 0 && openApts.length === 0) {
     if (forceNotify && hasUnreadAnn) {
       triggerAppNotification('📢 Ungelesene Vereins-Ansage', annNotif.title);
       return;
     }
-    if (forceNotify) showToast('Alle anstehenden Spiele sind bereits abgestimmt! 🎯');
+    if (forceNotify) showToast('Alle anstehenden Spiele & Termine sind abgestimmt! 🎯');
     return;
   }
 
@@ -1245,17 +1344,26 @@ function checkVotingReminders(forceNotify = false) {
   if (forceNotify || appState.notifConfig.lastReminderDate !== today) {
     appState.notifConfig.lastReminderDate = today;
     persistState();
-    const nextEv = openEvents.sort((a, b) => a.date.localeCompare(b.date))[0];
-    triggerAppNotification(
-      '⏰ Abstimmung offen',
-      `Bitte noch für ${fmtDate(nextEv.date)} vs. ${nextEv.opponent} abstimmen!`
-    );
+    if (openEvents.length > 0) {
+      const nextEv = openEvents.sort((a, b) => a.date.localeCompare(b.date))[0];
+      triggerAppNotification(
+        '⏰ Spiel-Abstimmung offen',
+        `Bitte noch für ${fmtDate(nextEv.date)} vs. ${nextEv.opponent} abstimmen!`
+      );
+    } else if (openApts.length > 0) {
+      const nextApt = openApts.sort((a, b) => a.date.localeCompare(b.date))[0];
+      triggerAppNotification(
+        '📆 Termin-Rückmeldung offen',
+        `Bitte noch für ${nextApt.title} (${fmtDate(nextApt.date)}) abstimmen!`
+      );
+    }
   }
 }
 
 function openNotificationModal() {
   const cfg = appState.notifConfig;
   const annNotif = getActiveAnnouncementNotification();
+  const openApts = getOpenReminderAppointments();
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
   const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
 
@@ -1301,10 +1409,28 @@ function openNotificationModal() {
     </div>
   ` : '';
 
+  const appointmentBoxHtml = openApts.length > 0 ? `
+    <div class="tourney-box" style="margin:0; border-color:var(--green-border);">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+        <strong style="font-size:0.88rem;">📆 Offene Termin-Rückmeldungen (${openApts.length})</strong>
+        <span class="badge badge-gold">Offen</span>
+      </div>
+      <div style="display:grid; gap:6px; margin-bottom:8px;">
+        ${openApts.slice(0, 4).map(apt => `
+          <div style="font-size:0.78rem; color:var(--text-muted);">
+            <strong>${esc(apt.title)}</strong> · ${fmtDate(apt.date)} (${esc(apt.time || '19:30')})
+          </div>
+        `).join('')}
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal(); switchView('home');">Zu den Terminen auf Home →</button>
+    </div>
+  ` : '';
+
   openModal(`
     <h3 style="margin:0 0 10px;">🔔 Benachrichtigungen &amp; Push</h3>
     <div style="display:grid; gap:10px;">
       ${announcementBoxHtml}
+      ${appointmentBoxHtml}
 
       <div id="os-push-status-box" class="tourney-box" style="margin:0; border-color:var(--gold-border);">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
@@ -1322,6 +1448,10 @@ function openNotificationModal() {
       <label class="drink-row" style="cursor:pointer;">
         <span>📢 Offizielle Vereins-Ankündigungen</span>
         <input type="checkbox" ${cfg.announcements !== false ? 'checked' : ''} onchange="updateNotifSetting('announcements', this.checked)" style="width:20px; height:20px; accent-color:var(--gold);" />
+      </label>
+      <label class="drink-row" style="cursor:pointer;">
+        <span>📆 Anstehende Termine &amp; Erinnerungen</span>
+        <input type="checkbox" ${cfg.appointments !== false ? 'checked' : ''} onchange="updateNotifSetting('appointments', this.checked)" style="width:20px; height:20px; accent-color:var(--gold);" />
       </label>
       <label class="drink-row" style="cursor:pointer;">
         <span>📌 Neue Pinnwand-Einträge</span>
@@ -1783,7 +1913,405 @@ function renderActiveView() {
 }
 
 /* ============================================================================
-   TAB 1: HOME (ANKÜNDIGUNGSFENSTER, BEGRÜSSUNG, SPIELE, PINNWAND, ÜBER UNS)
+   TERMINE (EINZELN & SERIEN-/MEHRFACH-GENERATOR + ABSTIMMUNG)
+   ============================================================================ */
+function getCategoryBadgeHtml(cat) {
+  const c = String(cat || 'Termin').toLowerCase();
+  if (c.includes('train')) return '<span class="badge badge-green">🎯 Training</span>';
+  if (c.includes('turn')) return '<span class="badge badge-gold">🏆 Turnier</span>';
+  if (c.includes('verein') || c.includes('feier') || c.includes('abend')) return '<span class="badge badge-gold">🍻 Vereinsabend</span>';
+  return `<span class="badge badge-muted">📆 ${esc(cat || 'Termin')}</span>`;
+}
+
+function castAppointmentVote(aptId, status) {
+  if (!ui.currentUser) {
+    openUserSelectionModal();
+    return;
+  }
+  const apt = (appState.appointments || []).find(a => a.id === aptId);
+  if (!apt) return;
+  if (!apt.votes) apt.votes = {};
+  if (apt.votes[ui.currentUser] === status) {
+    delete apt.votes[ui.currentUser];
+  } else {
+    apt.votes[ui.currentUser] = status;
+  }
+  persistState();
+  renderHome();
+  checkVotingReminders();
+  showToast('Termin-Rückmeldung gespeichert');
+}
+
+function toggleAppointmentExpand(aptId) {
+  ui.expandedAppointments[aptId] = !ui.expandedAppointments[aptId];
+  renderHome();
+}
+
+function togglePastAppointmentsDrawer() {
+  ui.pastAppointmentsExpanded = !ui.pastAppointmentsExpanded;
+  renderHome();
+}
+
+function addAppointmentComment(aptId) {
+  if (!ui.currentUser) {
+    openUserSelectionModal();
+    return;
+  }
+  const inp = document.getElementById('apt-comm-' + aptId);
+  const text = (inp?.value || '').trim();
+  if (!text) return;
+  const apt = (appState.appointments || []).find(a => a.id === aptId);
+  if (!apt) return;
+  if (!Array.isArray(apt.comments)) apt.comments = [];
+  apt.comments.push({ author: ui.currentUser, text });
+  if (inp) inp.value = '';
+  persistState();
+  renderHome();
+}
+
+function renderAppointmentCardHtml(apt) {
+  const votes = apt.votes || {};
+  const yesList = Object.entries(votes).filter(([, v]) => v === 'yes').map(([k]) => k);
+  const maybeList = Object.entries(votes).filter(([, v]) => v === 'maybe').map(([k]) => k);
+  const noList = Object.entries(votes).filter(([, v]) => v === 'no').map(([k]) => k);
+  const myVote = ui.currentUser ? (votes[ui.currentUser] || '') : '';
+  const expanded = Boolean(ui.expandedAppointments[apt.id]);
+  const admin = isCurrentUserAdmin();
+
+  return `
+    <div class="event-card">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+        <div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            ${getCategoryBadgeHtml(apt.category)}
+            <span style="font-size:0.78rem; color:var(--text-muted); font-weight:700;">
+              ${fmtDate(apt.date)} · ${esc(apt.time || '19:30')}
+            </span>
+            ${apt.location ? `<span class="badge badge-muted">📍 ${esc(apt.location)}</span>` : ''}
+          </div>
+          <div style="font-weight:900; font-size:0.96rem; margin-top:4px;">${esc(apt.title)}</div>
+          ${apt.note ? `<div style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">${esc(apt.note)}</div>` : ''}
+        </div>
+        ${admin ? `
+          <div style="display:flex; gap:4px;">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="openEditAppointmentModal('${apt.id}')">✏️</button>
+            <button type="button" class="btn btn-red btn-sm" onclick="deleteAppointment('${apt.id}')">✕</button>
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="vote-row">
+        <button type="button" class="vote-btn ${myVote === 'yes' ? 'active-yes' : ''}" onclick="castAppointmentVote('${apt.id}', 'yes')">✓ Dabei (${yesList.length})</button>
+        <button type="button" class="vote-btn ${myVote === 'maybe' ? 'active-maybe' : ''}" onclick="castAppointmentVote('${apt.id}', 'maybe')">? Unsicher (${maybeList.length})</button>
+        <button type="button" class="vote-btn ${myVote === 'no' ? 'active-no' : ''}" onclick="castAppointmentVote('${apt.id}', 'no')">✕ Raus (${noList.length})</button>
+      </div>
+
+      <div style="margin-top:8px;">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="toggleAppointmentExpand('${apt.id}')">
+          ${expanded ? '▲ Details ausblenden' : `▼ Teilnehmer & Kommentare (${(apt.comments || []).length})`}
+        </button>
+      </div>
+
+      ${expanded ? `
+        <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--border); font-size:0.8rem;">
+          <div style="margin-bottom:4px;"><strong style="color:#86efac;">Dabei:</strong> ${yesList.length ? esc(yesList.join(', ')) : '–'}</div>
+          <div style="margin-bottom:4px;"><strong style="color:var(--gold);">Unsicher:</strong> ${maybeList.length ? esc(maybeList.join(', ')) : '–'}</div>
+          <div style="margin-bottom:8px;"><strong style="color:#fca5a5;">Raus:</strong> ${noList.length ? esc(noList.join(', ')) : '–'}</div>
+          ${(apt.comments || []).map(c => `<div style="margin-bottom:4px;"><strong>${esc(c.author)}:</strong> ${esc(c.text)}</div>`).join('')}
+          <div style="display:flex; gap:6px; margin-top:6px;">
+            <input type="text" id="apt-comm-${apt.id}" placeholder="Kommentar zum Termin..." onkeydown="if(event.key==='Enter') addAppointmentComment('${apt.id}')" />
+            <button type="button" class="btn btn-green btn-sm" onclick="addAppointmentComment('${apt.id}')">+</button>
+          </div>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+function openEditAppointmentModal(aptId = '') {
+  if (!isCurrentUserAdmin()) return;
+  const apt = aptId
+    ? (appState.appointments || []).find(a => a.id === aptId)
+    : {
+        id: 'apt-' + Date.now(),
+        title: '',
+        date: offsetISO(3),
+        time: '19:30',
+        location: 'Clubheim Am Rosengarten',
+        category: 'Training',
+        note: '',
+        votes: {},
+        comments: []
+      };
+
+  openModal(`
+    <h3 style="margin:0 0 10px;">${aptId ? '✏️ Termin bearbeiten' : '📆 Einzelnen Termin anlegen'}</h3>
+    <div style="display:grid; gap:10px;">
+      <div>
+        <label class="field-label" for="apt-ed-title">Titel</label>
+        <input type="text" id="apt-ed-title" value="${esc(apt.title || '')}" placeholder="z. B. Mannschaftstraining / Vereinsabend / Feier" />
+      </div>
+      <div class="grid-2">
+        <div>
+          <label class="field-label" for="apt-ed-date">Datum</label>
+          <input type="date" id="apt-ed-date" value="${esc(apt.date || offsetISO(3))}" />
+        </div>
+        <div>
+          <label class="field-label" for="apt-ed-time">Uhrzeit</label>
+          <input type="text" id="apt-ed-time" value="${esc(apt.time || '19:30')}" placeholder="19:30" />
+        </div>
+      </div>
+      <div class="grid-2">
+        <div>
+          <label class="field-label" for="apt-ed-cat">Kategorie</label>
+          <select id="apt-ed-cat">
+            ${['Training', 'Vereinsabend', 'Turnier', 'Feier', 'Sonstiges'].map(cat => `<option value="${cat}" ${apt.category === cat ? 'selected' : ''}>${cat}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="field-label" for="apt-ed-loc">Ort</label>
+          <input type="text" id="apt-ed-loc" value="${esc(apt.location || '')}" placeholder="Clubheim..." />
+        </div>
+      </div>
+      <div>
+        <label class="field-label" for="apt-ed-note">Zusatzinfo (optional)</label>
+        <input type="text" id="apt-ed-note" value="${esc(apt.note || '')}" placeholder="z. B. Kasse / Boards / Mitbringsel..." />
+      </div>
+      <div style="display:flex; justify-content:space-between; gap:8px; margin-top:6px;">
+        ${aptId ? `<button type="button" class="btn btn-red" onclick="deleteAppointment('${apt.id}'); closeModal();">Löschen</button>` : '<span></span>'}
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-ghost" onclick="closeModal()">Abbrechen</button>
+          <button type="button" class="btn btn-gold" onclick="saveAppointmentModal('${apt.id}', ${Boolean(aptId)})">Speichern</button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function saveAppointmentModal(id, isExisting) {
+  if (!isCurrentUserAdmin()) return;
+  const title = (document.getElementById('apt-ed-title')?.value || '').trim();
+  if (!title) {
+    showToast('Bitte einen Titel eingeben');
+    return;
+  }
+  const data = {
+    title,
+    date: document.getElementById('apt-ed-date')?.value || offsetISO(3),
+    time: (document.getElementById('apt-ed-time')?.value || '').trim() || '19:30',
+    category: document.getElementById('apt-ed-cat')?.value || 'Training',
+    location: (document.getElementById('apt-ed-loc')?.value || '').trim(),
+    note: (document.getElementById('apt-ed-note')?.value || '').trim()
+  };
+
+  if (isExisting) {
+    const apt = (appState.appointments || []).find(a => a.id === id);
+    if (apt) Object.assign(apt, data);
+  } else {
+    appState.appointments.unshift({
+      id,
+      ...data,
+      votes: {},
+      comments: [],
+      createdBy: ui.currentUser || 'Admin',
+      createdAt: nowTimeLabel()
+    });
+    if (appState.notifConfig?.enabled && appState.notifConfig?.appointments !== false) {
+      triggerAppNotification('📆 Neuer Termin', `${title} (${fmtDate(data.date)})`);
+    }
+  }
+
+  persistState();
+  closeModal();
+  renderHome();
+  updateHeaderNotifDot();
+  showToast('Termin gespeichert');
+}
+
+function deleteAppointment(id) {
+  if (!isCurrentUserAdmin()) return;
+  appState.appointments = (appState.appointments || []).filter(a => a.id !== id);
+  persistState();
+  renderHome();
+  updateHeaderNotifDot();
+  showToast('Termin gelöscht');
+}
+
+function openGenerateAppointmentsModal() {
+  if (!isCurrentUserAdmin()) return;
+  openModal(`
+    <h3 style="margin:0 0 8px;">⚡ Mehrere Termine anlegen</h3>
+    <p style="font-size:0.8rem; color:var(--text-muted); margin:0 0 12px;">
+      Erstelle eine Serie (z. B. wöchentliches Training) oder gib mehrere beliebige Einzeldaten auf einmal ein.
+    </p>
+    <div style="display:grid; gap:10px;">
+      <div>
+        <label class="field-label" for="gen-apt-mode">Erstellungs-Modus</label>
+        <select id="gen-apt-mode" onchange="toggleGenAptMode(this.value)">
+          <option value="series" selected>🔁 Termin-Serie (wöchentlich / 14-tägig / monatlich)</option>
+          <option value="custom">📝 Freie Datumsliste (mehrere Einzeldaten)</option>
+        </select>
+      </div>
+      <div>
+        <label class="field-label" for="gen-apt-title">Titel</label>
+        <input type="text" id="gen-apt-title" value="Mannschaftstraining" placeholder="z. B. Mannschaftstraining / Vereinsabend" />
+      </div>
+      <div class="grid-2">
+        <div>
+          <label class="field-label" for="gen-apt-cat">Kategorie</label>
+          <select id="gen-apt-cat">
+            <option value="Training">Training</option>
+            <option value="Vereinsabend">Vereinsabend</option>
+            <option value="Turnier">Turnier</option>
+            <option value="Feier">Feier</option>
+            <option value="Sonstiges">Sonstiges</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label" for="gen-apt-time">Uhrzeit</label>
+          <input type="text" id="gen-apt-time" value="19:30" placeholder="19:30" />
+        </div>
+      </div>
+      <div>
+        <label class="field-label" for="gen-apt-loc">Ort</label>
+        <input type="text" id="gen-apt-loc" value="Clubheim Am Rosengarten" placeholder="Clubheim..." />
+      </div>
+      <div>
+        <label class="field-label" for="gen-apt-note">Zusatzinfo (optional)</label>
+        <input type="text" id="gen-apt-note" placeholder="z. B. Boards ab 19:00 Uhr offen" />
+      </div>
+
+      <div id="gen-apt-series-fields" style="display:grid; gap:10px;">
+        <div class="grid-2">
+          <div>
+            <label class="field-label" for="gen-apt-start">Startdatum</label>
+            <input type="date" id="gen-apt-start" value="${offsetISO(3)}" />
+          </div>
+          <div>
+            <label class="field-label" for="gen-apt-count">Anzahl Termine</label>
+            <input type="number" id="gen-apt-count" min="2" max="24" value="4" />
+          </div>
+        </div>
+        <div>
+          <label class="field-label" for="gen-apt-interval">Wiederholung</label>
+          <select id="gen-apt-interval">
+            <option value="weekly">Wöchentlich (+7 Tage)</option>
+            <option value="biweekly">Alle 2 Wochen (+14 Tage)</option>
+            <option value="monthly">Monatlich (gleicher Tag im Monat)</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="gen-apt-custom-fields" class="hidden">
+        <label class="field-label" for="gen-apt-dates">Daten (eine Zeile pro Datum, z. B. 22.01.2027 oder 2027-01-22)</label>
+        <textarea id="gen-apt-dates" rows="4" placeholder="15.01.2027&#10;22.01.2027&#10;05.02.2027"></textarea>
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+        <button type="button" class="btn btn-ghost" onclick="closeModal()">Abbrechen</button>
+        <button type="button" class="btn btn-gold" onclick="confirmGenerateAppointments()">Termine erstellen</button>
+      </div>
+    </div>
+  `);
+}
+
+function toggleGenAptMode(mode) {
+  const seriesBox = document.getElementById('gen-apt-series-fields');
+  const customBox = document.getElementById('gen-apt-custom-fields');
+  if (seriesBox) seriesBox.classList.toggle('hidden', mode !== 'series');
+  if (customBox) customBox.classList.toggle('hidden', mode !== 'custom');
+}
+
+function parseFlexibleDateLine(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const de = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+  if (de) {
+    return `${de[3]}-${de[2].padStart(2, '0')}-${de[1].padStart(2, '0')}`;
+  }
+  return '';
+}
+
+function confirmGenerateAppointments() {
+  if (!isCurrentUserAdmin()) return;
+  const mode = document.getElementById('gen-apt-mode')?.value || 'series';
+  const title = (document.getElementById('gen-apt-title')?.value || '').trim();
+  const category = document.getElementById('gen-apt-cat')?.value || 'Training';
+  const time = (document.getElementById('gen-apt-time')?.value || '').trim() || '19:30';
+  const location = (document.getElementById('gen-apt-loc')?.value || '').trim();
+  const note = (document.getElementById('gen-apt-note')?.value || '').trim();
+
+  if (!title) {
+    showToast('Bitte einen Titel eingeben');
+    return;
+  }
+
+  const targetDates = [];
+  if (mode === 'series') {
+    const start = document.getElementById('gen-apt-start')?.value || offsetISO(3);
+    const count = Math.max(2, Math.min(24, parseInt(document.getElementById('gen-apt-count')?.value || '4', 10) || 4));
+    const interval = document.getElementById('gen-apt-interval')?.value || 'weekly';
+
+    for (let i = 0; i < count; i++) {
+      let d = start;
+      if (interval === 'weekly') d = addDaysISO(start, i * 7);
+      else if (interval === 'biweekly') d = addDaysISO(start, i * 14);
+      else if (interval === 'monthly') d = addMonthsISO(start, i);
+      targetDates.push(d);
+    }
+  } else {
+    const rawText = document.getElementById('gen-apt-dates')?.value || '';
+    rawText.split(/[\n,;]+/).forEach(line => {
+      const iso = parseFlexibleDateLine(line);
+      if (iso) targetDates.push(iso);
+    });
+  }
+
+  if (targetDates.length === 0) {
+    showToast('Bitte gültige Daten eingeben (z. B. 22.01.2027)');
+    return;
+  }
+
+  const nowTs = Date.now();
+  let createdCount = 0;
+  targetDates.forEach((isoDate, idx) => {
+    const exists = (appState.appointments || []).some(a => a.date === isoDate && a.title === title);
+    if (exists) return;
+    appState.appointments.unshift({
+      id: `apt-${nowTs}-${idx}`,
+      title,
+      date: isoDate,
+      time,
+      category,
+      location,
+      note,
+      votes: {},
+      comments: [],
+      createdBy: ui.currentUser || 'Admin',
+      createdAt: nowTimeLabel()
+    });
+    createdCount++;
+  });
+
+  if (createdCount === 0) {
+    showToast('Diese Termine existieren bereits!');
+    return;
+  }
+
+  persistState();
+  closeModal();
+  renderHome();
+  updateHeaderNotifDot();
+  if (appState.notifConfig?.enabled && appState.notifConfig?.appointments !== false) {
+    triggerAppNotification('📆 Neue Termine erstellt', `${createdCount}x ${title} hinzugefügt`);
+  } else {
+    showToast(`${createdCount} Termine erstellt! 📆`);
+  }
+}
+
+/* ============================================================================
+   TAB 1: HOME (ANKÜNDIGUNGSFENSTER, BEGRÜSSUNG, 1 NÄCHSTES SPIEL, TERMINE, PINNWAND, ÜBER UNS)
    ============================================================================ */
 function renderAnnouncementHtml(admin) {
   const ann = appState.announcement;
@@ -1926,12 +2454,10 @@ function renderHome() {
       <span class="rank-pill-label">🏆 EDEL</span>
       <span class="rank-pill-val">${edelRow ? `Platz ${edelRow.rank} (${edelRow.points} Pkt)` : 'Tabelle öffnen'}</span>
     </button>
-    ${openPokalCount > 0 ? `
-      <button type="button" class="rank-pill" onclick="switchView('spielplan'); setScheduleSubView('schedule'); setLeagueFilter('pokal');">
-        <span class="rank-pill-label">🏆 POKAL</span>
-        <span class="rank-pill-val">${openPokalCount} ${openPokalCount === 1 ? 'Runde' : 'Runden'} offen</span>
-      </button>
-    ` : ''}
+    <button type="button" class="rank-pill" onclick="switchView('spielplan'); setScheduleSubView('schedule'); setLeagueFilter('pokal');">
+      <span class="rank-pill-label">🏆 POKAL</span>
+      <span class="rank-pill-val">${openPokalCount > 0 ? `${openPokalCount} ${openPokalCount === 1 ? 'Spiel' : 'Spiele'} offen` : 'Pokal öffnen'}</span>
+    </button>
   `;
 
   const admin = isCurrentUserAdmin();
@@ -1956,10 +2482,17 @@ function renderHome() {
 
   const container = document.getElementById('home-cards-container');
   container.innerHTML = '';
-  const upcoming = appState.events
+  const nextGame = appState.events
     .filter(e => !isPastEvent(e))
     .sort((a, b) => a.date.localeCompare(b.date))
-    .slice(0, 3);
+    .slice(0, 1);
+
+  const upcomingApts = (appState.appointments || [])
+    .filter(a => !isPastAppointment(a))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const pastApts = (appState.appointments || [])
+    .filter(a => isPastAppointment(a))
+    .sort((a, b) => b.date.localeCompare(a.date));
 
   appState.homeCardOrder.forEach((cardKey, idx) => {
     const cardEl = document.createElement('div');
@@ -1970,12 +2503,37 @@ function renderHome() {
     if (cardKey === 'games') {
       cardEl.innerHTML = `
         <h2 class="card-title">
-          <span>📅 Nächste Spiele &amp; Abstimmung</span>
+          <span>📅 Nächstes Spiel &amp; Abstimmung</span>
           <button type="button" class="btn btn-ghost btn-sm" onclick="switchView('spielplan')">Spielplan →</button>
         </h2>
-        ${upcoming.length === 0
-          ? '<div style="font-size:0.84rem; color:var(--text-muted);">Keine anstehenden Spiele eingetragen. Tippe oben auf 🔄 zum Aktualisieren.</div>'
-          : upcoming.map(ev => renderEventCardHtml(ev, true, 'home')).join('')}
+        ${nextGame.length === 0
+          ? '<div style="font-size:0.84rem; color:var(--text-muted);">Kein anstehendes Spiel eingetragen. Tippe oben auf 🔄 zum Aktualisieren.</div>'
+          : nextGame.map(ev => renderEventCardHtml(ev, true, 'home')).join('')}
+      `;
+    } else if (cardKey === 'appointments') {
+      cardEl.innerHTML = `
+        <h2 class="card-title">
+          <span>📆 Anstehende Termine (${upcomingApts.length})</span>
+          ${admin ? `
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-ghost btn-sm" onclick="openEditAppointmentModal('')">+ Termin</button>
+              <button type="button" class="btn btn-gold btn-sm" onclick="openGenerateAppointmentsModal()">⚡ Mehrere</button>
+            </div>
+          ` : ''}
+        </h2>
+        ${upcomingApts.length === 0
+          ? `<div style="font-size:0.84rem; color:var(--text-muted);">Aktuell keine anstehenden Termine eingetragen.${admin ? ' Über „+ Termin“ oder „⚡ Mehrere“ kannst du Termine anlegen.' : ''}</div>`
+          : upcomingApts.map(apt => renderAppointmentCardHtml(apt)).join('')}
+        ${pastApts.length > 0 ? `
+          <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="togglePastAppointmentsDrawer()">
+              ${ui.pastAppointmentsExpanded ? '▲ Vergangene Termine ausblenden' : `▼ Vergangene Termine (${pastApts.length})`}
+            </button>
+            ${ui.pastAppointmentsExpanded
+              ? `<div style="margin-top:8px;">${pastApts.slice(0, 6).map(apt => renderAppointmentCardHtml(apt)).join('')}</div>`
+              : ''}
+          </div>
+        ` : ''}
       `;
     } else if (cardKey === 'pinboard') {
       cardEl.innerHTML = `
@@ -2144,6 +2702,128 @@ function togglePastEventsDrawer() {
   renderSpielplan();
 }
 
+function openEditPokalMetaModal() {
+  if (!isCurrentUserAdmin()) return;
+  const meta = appState.pokalMeta || { competitionName: 'HHEDL Pokal', note: '' };
+  openModal(`
+    <h3 style="margin:0 0 10px;">🏆 Pokal-Infos bearbeiten</h3>
+    <div style="display:grid; gap:10px;">
+      <div>
+        <label class="field-label" for="pokal-meta-name">Wettbewerbsname</label>
+        <input type="text" id="pokal-meta-name" value="${esc(meta.competitionName || 'HHEDL Pokal')}" />
+      </div>
+      <div>
+        <label class="field-label" for="pokal-meta-note">Hinweis / Pokal-Regeln</label>
+        <textarea id="pokal-meta-note" rows="3">${esc(meta.note || '')}</textarea>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" class="btn btn-ghost" onclick="closeModal()">Abbrechen</button>
+        <button type="button" class="btn btn-gold" onclick="savePokalMeta()">Speichern</button>
+      </div>
+    </div>
+  `);
+}
+
+function savePokalMeta() {
+  if (!isCurrentUserAdmin()) return;
+  appState.pokalMeta = {
+    competitionName: (document.getElementById('pokal-meta-name')?.value || '').trim() || 'HHEDL Pokal',
+    note: (document.getElementById('pokal-meta-note')?.value || '').trim()
+  };
+  persistState();
+  closeModal();
+  renderSpielplan();
+  showToast('Pokal-Infos gespeichert');
+}
+
+function renderPokalOverviewCardHtml() {
+  const pokalEvents = appState.events
+    .filter(e => e.league === 'pokal')
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const openPokal = pokalEvents.filter(e => !isPastEvent(e));
+  const playedPokal = pokalEvents.filter(e => isPastEvent(e));
+  const wins = playedPokal.filter(e => evaluatePokalOutcome(e).status === 'win').length;
+  const losses = playedPokal.filter(e => evaluatePokalOutcome(e).status === 'loss').length;
+  const admin = isCurrentUserAdmin();
+  const meta = appState.pokalMeta || { competitionName: 'HHEDL Pokal', note: '' };
+
+  let statusBadge = '<span class="badge badge-muted">Noch kein Pokalspiel</span>';
+  if (openPokal.length > 0) {
+    statusBadge = `<span class="badge badge-gold">🔥 Aktiv · ${openPokal[0].roundLabel || 'Nächste Runde'}</span>`;
+  } else if (losses > 0) {
+    statusBadge = '<span class="badge badge-red">Ausgeschieden</span>';
+  } else if (wins > 0) {
+    statusBadge = `<span class="badge badge-green">✓ Weiter (${wins} ${wins === 1 ? 'Sieg' : 'Siege'})</span>`;
+  }
+
+  return `
+    <div class="card" style="border-color:var(--gold-border);">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+        <div>
+          <h2 class="card-title" style="margin:0;"><span>🏆 ${esc(meta.competitionName || 'HHEDL Pokal')}</span></h2>
+          <div style="margin-top:4px; display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            ${statusBadge}
+            <span class="badge badge-muted">Gespielt: ${playedPokal.length} · Siege: ${wins} · Offen: ${openPokal.length}</span>
+          </div>
+        </div>
+        ${admin ? `
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="openEditPokalMetaModal()">✏️ Info</button>
+            <button type="button" class="btn btn-gold btn-sm" onclick="openEditEventModal('', 'pokal')">+ Pokalspiel</button>
+          </div>
+        ` : ''}
+      </div>
+      ${meta.note ? `<p style="margin:0; font-size:0.8rem; color:var(--text-muted);">${esc(meta.note)}</p>` : ''}
+    </div>
+  `;
+}
+
+function renderPokalRoundsTableHtml() {
+  const pokalEvents = appState.events
+    .filter(e => e.league === 'pokal')
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const admin = isCurrentUserAdmin();
+
+  return `
+    <div class="card" style="border-color:var(--gold-border);">
+      <h2 class="card-title">
+        <span>🏆 Pokal-Verlauf &amp; Rundenübersicht</span>
+        ${admin ? `<button type="button" class="btn btn-gold btn-sm" onclick="openEditEventModal('', 'pokal')">+ Pokalspiel</button>` : ''}
+      </h2>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Runde</th>
+              <th>Datum</th>
+              <th>Partie</th>
+              <th class="num">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${pokalEvents.length === 0
+              ? '<tr><td colspan="4">Noch keine Pokalspiele eingetragen.</td></tr>'
+              : pokalEvents.map(ev => {
+                  const outcome = evaluatePokalOutcome(ev);
+                  const matchLabel = ev.isHome
+                    ? `Los Dartos vs. ${ev.opponent}`
+                    : `${ev.opponent} vs. Los Dartos`;
+                  return `
+                    <tr>
+                      <td><strong>${esc(ev.roundLabel || 'Pokalrunde')}</strong></td>
+                      <td>${esc(formatEventDateLabel(ev))}</td>
+                      <td>${ev.isHome ? '🏠 ' : '🚌 '}${esc(matchLabel)}</td>
+                      <td class="num"><span class="badge ${outcome.badgeClass}">${esc(outcome.label)}</span></td>
+                    </tr>
+                  `;
+                }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
 function castVote(eventId, status) {
   if (!ui.currentUser) {
     openUserSelectionModal();
@@ -2202,9 +2882,10 @@ function renderEventCardHtml(ev, allowExpand = true, prefix = 'ev') {
   const expanded = Boolean(ui.expandedEvents[ev.id]);
   const admin = isCurrentUserAdmin();
   const commInputId = `ev-comm-${prefix}-${ev.id}`;
+  const pokalOutcome = ev.league === 'pokal' && ev.score ? evaluatePokalOutcome(ev) : null;
 
   return `
-    <div class="event-card">
+    <div class="event-card" ${ev.league === 'pokal' ? 'style="border-color:var(--gold-border);"' : ''}>
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
         <div>
           <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
@@ -2216,9 +2897,12 @@ function renderEventCardHtml(ev, allowExpand = true, prefix = 'ev') {
           <div style="font-weight:900; font-size:0.98rem; margin-top:4px;">
             ${ev.isHome ? `Los Dartos vs. ${esc(ev.opponent)}` : `${esc(ev.opponent)} vs. Los Dartos`}
           </div>
+          ${ev.pokalDeadline ? `<div style="font-size:0.74rem; color:var(--gold); margin-top:2px;">⏳ Spielfrist: ${esc(ev.pokalDeadline)}</div>` : ''}
         </div>
         <div style="text-align:right;">
-          ${ev.score ? `<span class="badge badge-gold" style="font-size:0.84rem;">${esc(ev.score)}</span>` : ''}
+          ${pokalOutcome
+            ? `<span class="badge ${pokalOutcome.badgeClass}" style="font-size:0.82rem;">${esc(pokalOutcome.label)}</span>`
+            : (ev.score ? `<span class="badge badge-gold" style="font-size:0.84rem;">${esc(ev.score)}</span>` : '')}
           ${admin ? `<button type="button" class="btn btn-ghost btn-sm" style="margin-top:4px;" onclick="openEditEventModal('${ev.id}')">⚙️</button>` : ''}
         </div>
       </div>
@@ -2263,7 +2947,10 @@ function renderSpielplan() {
 
   const adminControls = document.getElementById('sp-admin-controls');
   adminControls.innerHTML = isCurrentUserAdmin()
-    ? `<button type="button" class="btn btn-gold btn-sm" onclick="openEditEventModal('')">+ Spiel</button>`
+    ? `<div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openEditEventModal('', 'pokal')">+ Pokal</button>
+        <button type="button" class="btn btn-gold btn-sm" onclick="openEditEventModal('')">+ Spiel</button>
+      </div>`
     : '';
 
   const body = document.getElementById('spielplan-body');
@@ -2273,9 +2960,13 @@ function renderSpielplan() {
     const upcoming = filtered.filter(e => !isPastEvent(e)).sort((a, b) => a.date.localeCompare(b.date));
     const past = filtered.filter(e => isPastEvent(e)).sort((a, b) => b.date.localeCompare(a.date));
 
-    let html = `
+    let html = '';
+    if (ui.leagueFilter === 'pokal') {
+      html += renderPokalOverviewCardHtml();
+    }
+    html += `
       <div class="card">
-        <h2 class="card-title"><span>🎯 Anstehende Spiele &amp; Abstimmung (${upcoming.length})</span></h2>
+        <h2 class="card-title"><span>${ui.leagueFilter === 'pokal' ? '🏆 Anstehende Pokalspiele' : '🎯 Anstehende Spiele &amp; Abstimmung'} (${upcoming.length})</span></h2>
         ${upcoming.length === 0
           ? '<div style="font-size:0.84rem; color:var(--text-muted);">Aktuell keine anstehenden Spiele in dieser Auswahl.</div>'
           : upcoming.map(ev => renderEventCardHtml(ev, true, 'sp-up')).join('')}
@@ -2305,7 +2996,12 @@ function renderSpielplan() {
   } else {
     let html = '';
 
-    if (ui.leagueFilter === 'all' || ui.leagueFilter === 'hhedl' || ui.leagueFilter === 'pokal') {
+    if (ui.leagueFilter === 'pokal') {
+      html += renderPokalOverviewCardHtml();
+      html += renderPokalRoundsTableHtml();
+    }
+
+    if (ui.leagueFilter === 'all' || ui.leagueFilter === 'hhedl') {
       html += `
         <div class="card">
           <h2 class="card-title"><span>🎯 Tabelle – HHEDL Staffel 3A</span></h2>
@@ -2330,6 +3026,10 @@ function renderSpielplan() {
           </div>
         </div>
       `;
+    }
+
+    if (ui.leagueFilter === 'all') {
+      html += renderPokalRoundsTableHtml();
     }
 
     if (ui.leagueFilter === 'all' || ui.leagueFilter === 'edel') {
@@ -2384,14 +3084,16 @@ function saveSyncUrl() {
   runExternalSync(false);
 }
 
-function openEditEventModal(eventId) {
+function openEditEventModal(eventId = '', forcedLeague = '') {
   if (!isCurrentUserAdmin()) return;
+  const defaultLeague = forcedLeague || (ui.leagueFilter === 'pokal' ? 'pokal' : 'hhedl');
   const ev = eventId ? appState.events.find(e => e.id === eventId) : {
     id: 'ev-' + Date.now(),
-    league: ui.leagueFilter === 'pokal' ? 'pokal' : 'hhedl',
+    league: defaultLeague,
     date: offsetISO(7),
     dateEnd: '',
-    roundLabel: '',
+    roundLabel: defaultLeague === 'pokal' ? 'Pokalrunde' : '',
+    pokalDeadline: '',
     time: '19:30',
     opponent: '',
     isHome: true,
@@ -2440,6 +3142,10 @@ function openEditEventModal(eventId) {
         </div>
       </div>
       <div>
+        <label class="field-label">Spielfrist / Pokal-Hinweis (optional)</label>
+        <input type="text" id="ev-ed-deadline" value="${esc(ev.pokalDeadline || '')}" placeholder="z. B. Spielen bis 25.01." />
+      </div>
+      <div>
         <label class="field-label">Gegner</label>
         <input type="text" id="ev-ed-opp" value="${esc(ev.opponent)}" placeholder="Mannschaftsname..." />
       </div>
@@ -2472,6 +3178,7 @@ function saveEventModal(id, isExisting) {
     date: document.getElementById('ev-ed-date').value || offsetISO(0),
     dateEnd: (document.getElementById('ev-ed-date-end')?.value || '').trim(),
     roundLabel: (document.getElementById('ev-ed-round')?.value || '').trim(),
+    pokalDeadline: (document.getElementById('ev-ed-deadline')?.value || '').trim(),
     time: (document.getElementById('ev-ed-time').value || '').trim() || (leagueVal === 'pokal' ? 'Pokalwoche' : '19:30'),
     opponent: opp,
     score: document.getElementById('ev-ed-score').value.trim()
@@ -3662,6 +4369,10 @@ Object.assign(window, turnierModule, {
   openPinSetupModal, confirmPinSetup, openPinVerifyModal, confirmPinVerify,
   openChangeOwnPinModal, confirmChangeOwnPin, resetPlayerPinByAdmin, logoutCurrentUser,
   openAnnouncementModal, saveAnnouncement, hideAnnouncement, markAnnouncementRead,
+  castAppointmentVote, toggleAppointmentExpand, togglePastAppointmentsDrawer, addAppointmentComment,
+  openEditAppointmentModal, saveAppointmentModal, deleteAppointment,
+  openGenerateAppointmentsModal, toggleGenAptMode, confirmGenerateAppointments,
+  openEditPokalMetaModal, savePokalMeta,
   addPinboardPost, deletePinboardPost, openEditAboutModal, saveAboutText, uploadAboutPhoto, deleteAboutPhoto,
   setScheduleSubView, setLeagueFilter, togglePastEventsDrawer, castVote, toggleEventExpand, addEventComment,
   saveSyncUrl, openEditEventModal, saveEventModal, deleteEvent,
