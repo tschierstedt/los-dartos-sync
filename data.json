@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-17T05:38:10.589Z",
+  "updatedAt": "2026-12-18T05:36:13.267Z",
   "source": {
     "hhedlTable": "https://www.hhedl.de/tabellen.php?liga=4",
     "hhedlSchedule": "https://www.hhedl.de/spieltage.php?liga=4&spieltag=1..30",
@@ -481,16 +481,16 @@
   "pokal": {
     "matches": [
       {
-        "id": "pokal-hhedl-pokal-2099-12-31-",
+        "id": "pokal-runde-4-last-64-2027-01-22-3a",
         "league": "pokal",
-        "roundLabel": "HHEDL Pokal",
-        "date": "2099-12-31",
+        "roundLabel": "Runde 4 (Last 64)",
+        "date": "2027-01-22",
         "dateEnd": "",
         "time": "19:30",
-        "home": "22.01. 3D DC Lohhof 3A Los Dartos",
-        "away": ": -",
-        "opponent": ": -",
-        "isHome": true,
+        "home": "3A",
+        "away": "Los Dartos",
+        "opponent": "3A",
+        "isHome": false,
         "score": ""
       }
     ]
