@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-18T05:36:13.267Z",
+  "updatedAt": "2026-12-19T05:28:51.608Z",
   "source": {
     "hhedlTable": "https://www.hhedl.de/tabellen.php?liga=4",
     "hhedlSchedule": "https://www.hhedl.de/spieltage.php?liga=4&spieltag=1..30",
@@ -35,38 +35,38 @@
       {
         "rank": 3,
         "team": "Casa Lions",
-        "games": 11,
-        "wins": 7,
+        "games": 12,
+        "wins": 8,
         "draws": 2,
         "losses": 2,
-        "points": 23,
-        "sets": "42:24",
-        "diff": "+18",
-        "legs": "93:62"
+        "points": 26,
+        "sets": "47:25",
+        "diff": "+22",
+        "legs": "104:66"
       },
       {
         "rank": 4,
-        "team": "Burning Darts",
-        "games": 11,
+        "team": "Rising Fights",
+        "games": 12,
         "wins": 5,
-        "draws": 4,
-        "losses": 2,
-        "points": 19,
-        "sets": "34:32",
-        "diff": "+2",
-        "legs": "84:80"
+        "draws": 6,
+        "losses": 1,
+        "points": 21,
+        "sets": "44:28",
+        "diff": "+16",
+        "legs": "99:72"
       },
       {
         "rank": 5,
-        "team": "Rising Fights",
-        "games": 11,
-        "wins": 4,
-        "draws": 6,
-        "losses": 1,
-        "points": 18,
-        "sets": "38:28",
-        "diff": "+10",
-        "legs": "87:71"
+        "team": "Burning Darts",
+        "games": 12,
+        "wins": 5,
+        "draws": 4,
+        "losses": 3,
+        "points": 19,
+        "sets": "36:36",
+        "diff": "0",
+        "legs": "89:88"
       },
       {
         "rank": 6,
@@ -95,14 +95,14 @@
       {
         "rank": 8,
         "team": "Havanna's",
-        "games": 11,
+        "games": 12,
         "wins": 5,
         "draws": 2,
-        "losses": 4,
+        "losses": 5,
         "points": 17,
-        "sets": "33:33",
-        "diff": "0",
-        "legs": "78:80"
+        "sets": "34:38",
+        "diff": "-4",
+        "legs": "82:91"
       },
       {
         "rank": 9,
@@ -119,14 +119,14 @@
       {
         "rank": 10,
         "team": "Uetersener Hafensänger",
-        "games": 10,
-        "wins": 4,
+        "games": 11,
+        "wins": 5,
         "draws": 0,
         "losses": 6,
-        "points": 12,
-        "sets": "25:35",
-        "diff": "-10",
-        "legs": "60:80"
+        "points": 15,
+        "sets": "29:37",
+        "diff": "-8",
+        "legs": "68:85"
       },
       {
         "rank": 11,
@@ -167,14 +167,14 @@
       {
         "rank": 14,
         "team": "Dart Fighter",
-        "games": 11,
+        "games": 12,
         "wins": 2,
         "draws": 0,
-        "losses": 9,
+        "losses": 10,
         "points": 6,
-        "sets": "24:42",
-        "diff": "-18",
-        "legs": "63:98"
+        "sets": "24:48",
+        "diff": "-24",
+        "legs": "64:110"
       },
       {
         "rank": 15,
