@@ -3101,6 +3101,25 @@ function renderEventCardHtml(ev, allowExpand = true, prefix = 'ev') {
         </div>
       </div>
 
+      <div class="tourney-box" style="margin:8px 0 0; padding:8px 10px; border-color:var(--border-light); font-size:0.78rem;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+          <div style="min-width:0;">
+            ${hasLocInfo ? `
+              <div><strong>📍 ${esc(loc.venue || loc.address)}</strong></div>
+              ${loc.address && loc.venue ? `<div style="color:var(--text-muted); font-size:0.74rem;">${esc(loc.address)}</div>` : ''}
+              ${loc.captains ? `<div style="color:var(--text-muted); font-size:0.74rem; margin-top:2px;">👑 Kapitän: ${esc(loc.captains)}</div>` : ''}
+            ` : `
+              <span style="color:var(--text-dim);">📍 Spielort &amp; Infos noch nicht hinterlegt</span>
+            `}
+          </div>
+          <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+            ${loc.mapsUrl ? `<a href="${loc.mapsUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-green btn-sm" style="min-height:28px; padding:2px 8px; text-decoration:none;">🗺️ Maps</a>` : ''}
+            ${loc.hhedlUrl ? `<a href="${esc(loc.hhedlUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-gold btn-sm" style="min-height:28px; padding:2px 8px; text-decoration:none;">🔗 HHEDL</a>` : ''}
+            ${admin ? `<button type="button" class="btn btn-ghost btn-sm" style="min-height:28px; padding:2px 8px;" onclick="openOpponentInfoModal('${safeOpp}', ${Boolean(ev.isHome)})">✏️ Ort/Infos</button>` : ''}
+          </div>
+        </div>
+      </div>
+
       <div class="vote-row">
         <button type="button" class="vote-btn ${myVote === 'yes' ? 'active-yes' : ''}" onclick="castVote('${ev.id}', 'yes')">✓ Dabei (${yesList.length})</button>
         <button type="button" class="vote-btn ${myVote === 'maybe' ? 'active-maybe' : ''}" onclick="castVote('${ev.id}', 'maybe')">? Unsicher (${maybeList.length})</button>
@@ -3110,31 +3129,11 @@ function renderEventCardHtml(ev, allowExpand = true, prefix = 'ev') {
       ${allowExpand ? `
         <div style="margin-top:8px; display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
           <button type="button" class="btn btn-ghost btn-sm" onclick="toggleEventExpand('${ev.id}')">
-            ${expanded ? '▲ Details ausblenden' : `▼ Spielort, Teilnehmer & Kommentare (${(ev.comments || []).length})`}
+            ${expanded ? '▲ Details ausblenden' : `▼ Teilnehmer & Kommentare (${(ev.comments || []).length})`}
           </button>
         </div>
         ${expanded ? `
           <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--border); font-size:0.8rem;">
-            <div class="tourney-box" style="margin:0 0 10px; border-color:var(--border-light);">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px; flex-wrap:wrap;">
-                <strong style="font-size:0.82rem; color:var(--gold);">📍 Spielort &amp; Infos</strong>
-                ${admin ? `<button type="button" class="btn btn-ghost btn-sm" style="min-height:26px; padding:2px 8px;" onclick="openOpponentInfoModal('${safeOpp}', ${Boolean(ev.isHome)})">✏️ Ort/Infos</button>` : ''}
-              </div>
-              ${hasLocInfo ? `
-                ${loc.venue ? `<div style="margin-bottom:3px;"><strong>Lokal:</strong> ${esc(loc.venue)}</div>` : ''}
-                ${loc.address ? `<div style="margin-bottom:3px; color:var(--text-muted);"><strong>Adresse:</strong> ${esc(loc.address)}</div>` : ''}
-                ${loc.captains ? `<div style="margin-bottom:6px; color:var(--text-muted);"><strong>👑 Kapitän(e):</strong> ${esc(loc.captains)}</div>` : ''}
-                <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">
-                  ${loc.mapsUrl ? `<a href="${loc.mapsUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-green btn-sm" style="text-decoration:none;">🗺️ Google Maps</a>` : ''}
-                  ${loc.hhedlUrl ? `<a href="${esc(loc.hhedlUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-gold btn-sm" style="text-decoration:none;">🔗 HHEDL-Link</a>` : ''}
-                </div>
-              ` : `
-                <div style="color:var(--text-dim); font-size:0.76rem;">
-                  Noch keine Spielort-Infos hinterlegt.${admin ? ' Tippe auf „✏️ Ort/Infos“, um Adresse, Kapitän &amp; HHEDL-Link zu speichern.' : ''}
-                </div>
-              `}
-            </div>
-
             <div style="margin-bottom:4px;"><strong style="color:#86efac;">Dabei:</strong> ${yesList.length ? esc(yesList.join(', ')) : '–'}</div>
             <div style="margin-bottom:4px;"><strong style="color:var(--gold);">Unsicher:</strong> ${maybeList.length ? esc(maybeList.join(', ')) : '–'}</div>
             <div style="margin-bottom:8px;"><strong style="color:#fca5a5;">Raus:</strong> ${noList.length ? esc(noList.join(', ')) : '–'}</div>
