@@ -14,9 +14,12 @@
    Schritt 10: Gegner- & Spielort-Infos (Spielstätte, Maps-Link, Kapitäne, HHEDL-Link)
    Schritt 11: Kasse – Trinkgeld-Reiter (ausgenommen von Monatsabrechnung),
                "Hat angeschrieben" + Erinnerung, Anlass-Auswahl & Gäste einzeln/zusammen
-   Schritt 12: Zwei getrennte Monats- & Druckabrechnungen (TSV-Abrechnung à 20 € / Kiste
-               vs. Team-Kasse inkl. Trinkgeld, Gesamtumsatz & Überschuss)
+   Schritt 12: Zwei getrennte Monats- & Druckabrechnungen (TSV-Abrechnung à 25 € / Kiste
+               & 2 € / Restflasche vs. Team-Kasse inkl. Trinkgeld, Gesamtumsatz & Überschuss)
    Schritt 13: Geburtstagseintrag bei jedem Spieler + automatische Geburtstags-Push-Erinnerung
+   Schritt 14: Speicherschutz gegen veraltete Firestore-Snapshots bei frischen Änderungen
+   Schritt 15: TSV-Korrekturfunktion, digitale Münz-/Scheinkasse mit Gegenrechnung
+               & eigener Reiter für 15 € Steckgeldpauschale je Gegner
    ============================================================================ */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -40,7 +43,29 @@ const DEFAULT_SYNC_URL = 'https://raw.githubusercontent.com/tschierstedt/los-dar
 const FIREBASE_APP_ID = 'los-dartos-app';
 const ONESIGNAL_APP_ID = 'c543a4c6-6818-4c5a-9fec-b5b32f632479';
 const PUSH_ENDPOINT_URL = 'https://netlify-2m1i.netlify.app/.netlify/functions/send-push';
-const TSV_CRATE_PRICE = 20.00;
+const TSV_CRATE_PRICE = 25.00;
+const TSV_LOOSE_BOTTLE_PRICE = 2.00;
+const STECK_GELD_FEE = 15.00;
+
+const COIN_DENOMINATIONS = [
+  { key: 'c200', label: '2 €', value: 2.00 },
+  { key: 'c100', label: '1 €', value: 1.00 },
+  { key: 'c050', label: '50 ct', value: 0.50 },
+  { key: 'c020', label: '20 ct', value: 0.20 },
+  { key: 'c010', label: '10 ct', value: 0.10 },
+  { key: 'c005', label: '5 ct', value: 0.05 },
+  { key: 'c002', label: '2 ct', value: 0.02 },
+  { key: 'c001', label: '1 ct', value: 0.01 }
+];
+
+const BILL_DENOMINATIONS = [
+  { key: 'b5', label: '5 €', value: 5.00 },
+  { key: 'b10', label: '10 €', value: 10.00 },
+  { key: 'b20', label: '20 €', value: 20.00 },
+  { key: 'b50', label: '50 €', value: 50.00 },
+  { key: 'b100', label: '100 €', value: 100.00 }
+];
+
 const firebaseConfig = {
   apiKey: "AIzaSyAdaxmEL9TudtNkjqjEYDhuIMYHeJgp73M",
   authDomain: "los-dartos-app.firebaseapp.com",
@@ -194,6 +219,13 @@ function parseBirthdayMonthDay(raw) {
   if (deMatch) {
     const d = parseInt(deMatch[1], 10);
     const m = parseInt(deMatch[2], 10);
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) return { month: m, day: d };
+  }
+
+  const slashMatch = s.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+  if (slashMatch) {
+    const d = parseInt(slashMatch[1], 10);
+    const m = parseInt(slashMatch[2], 10);
     if (m >= 1 && m <= 12 && d >= 1 && d <= 31) return { month: m, day: d };
   }
 
@@ -451,7 +483,7 @@ function getAboutPhotoSrc(entry) {
 
 function createDefaultState() {
   return {
-    schemaVersion: 19,
+    schemaVersion: 20,
     cleanedPlaceholdersV1: true,
     homeCardOrder: ['games', 'appointments', 'pinboard', 'about'],
     homeVenue: { ...DEFAULT_HOME_VENUE },
@@ -490,7 +522,13 @@ function createDefaultState() {
       addedKrombacherAfV1: true,
       drinks: JSON.parse(JSON.stringify(DEFAULT_DRINKS)),
       attendees: [],
-      history: []
+      history: [],
+      tsvAdjustments: {},
+      cashBox: {
+        coins: {},
+        bills: {}
+      },
+      steckgeld: {}
     },
     syncConfig: {
       url: DEFAULT_SYNC_URL,
@@ -601,6 +639,18 @@ function ensureStateIntegrity(st) {
   if (!st.kasse) st.kasse = def.kasse;
   if (!st.kasse.type) st.kasse.type = 'Ligaspiel';
   if (!st.kasse.guestPayMode) st.kasse.guestPayMode = 'separate';
+  if (!st.kasse.tsvAdjustments || typeof st.kasse.tsvAdjustments !== 'object') {
+    st.kasse.tsvAdjustments = {};
+  }
+  if (!st.kasse.cashBox || typeof st.kasse.cashBox !== 'object') {
+    st.kasse.cashBox = { coins: {}, bills: {} };
+  } else {
+    if (!st.kasse.cashBox.coins || typeof st.kasse.cashBox.coins !== 'object') st.kasse.cashBox.coins = {};
+    if (!st.kasse.cashBox.bills || typeof st.kasse.cashBox.bills !== 'object') st.kasse.cashBox.bills = {};
+  }
+  if (!st.kasse.steckgeld || typeof st.kasse.steckgeld !== 'object') {
+    st.kasse.steckgeld = {};
+  }
   if (!Array.isArray(st.kasse.drinks) || !st.kasse.drinks.length) st.kasse.drinks = def.kasse.drinks;
 
   if (!st.kasse.addedKrombacherAfV1) {
@@ -884,7 +934,7 @@ async function sendRemotePushNotification(title, message, url = 'https://tschier
 }
 
 /* ============================================================================
-   FIREBASE FIRESTORE LIVE-SYNC MIT SCHREIBSPERRE & SEPARATEM FOTO-SPEICHER
+   FIREBASE FIRESTORE LIVE-SYNC MIT SCHREIBSPERRE, SCHREIBSCHUTZ & FOTO-SPEICHER
    ============================================================================ */
 let db = null;
 let auth = null;
@@ -892,6 +942,8 @@ let firebaseReady = false;
 let cloudWriteAllowed = false;
 let isApplyingRemote = false;
 let postBootStarted = false;
+let lastLocalMutationAt = 0;
+let pendingWriteUntil = 0;
 
 function buildSlimStateForCloud(st) {
   const clone = JSON.parse(JSON.stringify(st));
@@ -1133,6 +1185,29 @@ async function initFirebaseLiveSync() {
         const remoteData = snap.data();
         if (!remoteData || !remoteData.payload) return;
 
+        const remoteUpdatedMs = remoteData.updatedAt ? Date.parse(remoteData.updatedAt) : 0;
+        const isFreshLocalWriteInFlight = Date.now() < pendingWriteUntil;
+        const isRemoteOlderThanLocalEdit =
+          !isNaN(remoteUpdatedMs) &&
+          remoteUpdatedMs > 0 &&
+          lastLocalMutationAt > 0 &&
+          remoteUpdatedMs < lastLocalMutationAt;
+
+        if (fromServer && !cloudWriteAllowed) {
+          clearTimeout(offlineFallbackTimer);
+          cloudWriteAllowed = true;
+          if (statusEl) statusEl.textContent = 'TSV Sparrieshoop · Live-Sync aktiv';
+        }
+
+        if (isFreshLocalWriteInFlight || isRemoteOlderThanLocalEdit) {
+          if (postBootStarted) {
+            hideLoadingOverlay();
+            renderActiveView();
+            updateHeaderNotifDot();
+          }
+          return;
+        }
+
         try {
           const parsed = ensureStateIntegrity(JSON.parse(remoteData.payload));
           isApplyingRemote = true;
@@ -1198,10 +1273,7 @@ async function initFirebaseLiveSync() {
             }
           }
 
-          if (fromServer && !cloudWriteAllowed) {
-            clearTimeout(offlineFallbackTimer);
-            cloudWriteAllowed = true;
-            if (statusEl) statusEl.textContent = 'TSV Sparrieshoop · Live-Sync aktiv';
+          if (!postBootStarted && cloudWriteAllowed) {
             finishAppBoot(true);
             migrateEmbeddedPhotosIfNeeded(appState);
           } else {
@@ -1235,6 +1307,11 @@ async function initFirebaseLiveSync() {
 
 function persistState() {
   const slimState = buildSlimStateForCloud(appState);
+  if (!isApplyingRemote) {
+    lastLocalMutationAt = Date.now();
+    pendingWriteUntil = lastLocalMutationAt + 2500;
+  }
+
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(slimState));
   } catch (e) {}
@@ -1245,19 +1322,25 @@ function persistState() {
 
   const stateDocRef = doc(db, 'artifacts', FIREBASE_APP_ID, 'public', 'data', 'clubState', 'main');
   const payloadStr = JSON.stringify(slimState);
+  const writeStamp = new Date(lastLocalMutationAt || Date.now()).toISOString();
 
   if (payloadStr.length > 900000) {
     showToast('Warnung: Datenpaket sehr groß! Bitte alte Fotos/Verläufe prüfen.');
   }
 
   setDoc(stateDocRef, {
-    updatedAt: new Date().toISOString(),
+    updatedAt: writeStamp,
     updatedBy: ui.currentUser || 'unbekannt',
     payload: payloadStr
-  }).catch(err => {
-    console.warn('Firestore Schreibfehler:', err);
-    showToast('Speicherfehler in der Cloud – bitte Netz prüfen');
-  });
+  })
+    .then(() => {
+      pendingWriteUntil = Math.min(pendingWriteUntil, Date.now() + 400);
+    })
+    .catch(err => {
+      pendingWriteUntil = 0;
+      console.warn('Firestore Schreibfehler:', err);
+      showToast('Speicherfehler in der Cloud – bitte Netz prüfen');
+    });
 }
 
 /* ============================================================================
@@ -4075,7 +4158,7 @@ async function deletePlayerFromKader(playerId) {
 }
 
 /* ============================================================================
-   TAB 5: KASSE (GETRÄNKEBUCHUNG + TRINKGELD + ANSCHREIBEN + GÄSTE + 2 MONATSABRECHNUNGEN)
+   TAB 5: KASSE (GETRÄNKE + TRINKGELD + ANSCHREIBEN + GÄSTE + TSV/TEAM + GELdkASSE + STECKGElD)
    ============================================================================ */
 function calcKasseDrinksOnly(att) {
   let sum = 0;
@@ -4222,6 +4305,181 @@ function remindOpenKassePayers() {
   );
 }
 
+/* --- Digitale Münz- & Scheinkasse --- */
+function calcCashBoxTotals() {
+  const box = appState.kasse?.cashBox || { coins: {}, bills: {} };
+  let coinsSum = 0;
+  let coinsCount = 0;
+  COIN_DENOMINATIONS.forEach(c => {
+    const cnt = Math.max(0, parseInt(box.coins?.[c.key] || 0, 10) || 0);
+    coinsCount += cnt;
+    coinsSum += cnt * c.value;
+  });
+
+  let billsSum = 0;
+  let billsCount = 0;
+  BILL_DENOMINATIONS.forEach(b => {
+    const cnt = Math.max(0, parseInt(box.bills?.[b.key] || 0, 10) || 0);
+    billsCount += cnt;
+    billsSum += cnt * b.value;
+  });
+
+  coinsSum = Math.round(coinsSum * 100) / 100;
+  billsSum = Math.round(billsSum * 100) / 100;
+  return {
+    coinsSum,
+    coinsCount,
+    billsSum,
+    billsCount,
+    totalCash: Math.round((coinsSum + billsSum) * 100) / 100
+  };
+}
+
+function stepCashBoxDenom(kind, key, delta) {
+  if (!appState.kasse.cashBox) appState.kasse.cashBox = { coins: {}, bills: {} };
+  const bucket = kind === 'bills' ? appState.kasse.cashBox.bills : appState.kasse.cashBox.coins;
+  const cur = Math.max(0, parseInt(bucket[key] || 0, 10) || 0);
+  bucket[key] = Math.max(0, cur + delta);
+  persistState();
+  renderKasse();
+}
+
+function setCashBoxDenomExact(kind, key, rawVal) {
+  if (!appState.kasse.cashBox) appState.kasse.cashBox = { coins: {}, bills: {} };
+  const bucket = kind === 'bills' ? appState.kasse.cashBox.bills : appState.kasse.cashBox.coins;
+  const n = parseInt(rawVal || '0', 10);
+  bucket[key] = (!isNaN(n) && n > 0) ? n : 0;
+  persistState();
+  renderKasse();
+}
+
+function resetCashBoxCounts() {
+  appState.kasse.cashBox = { coins: {}, bills: {} };
+  persistState();
+  renderKasse();
+  showToast('Geldkasse auf 0,00 € zurückgesetzt');
+}
+
+/* --- Steckgeldpauschale (15 € je Gegner) --- */
+function calcSteckgeldTotal() {
+  const sg = appState.kasse?.steckgeld || {};
+  let paidTeams = 0;
+  Object.values(sg).forEach(entry => {
+    if (entry && entry.paid) paidTeams++;
+  });
+  return {
+    paidTeams,
+    totalAmount: Math.round(paidTeams * STECK_GELD_FEE * 100) / 100
+  };
+}
+
+function toggleSteckgeldTeam(teamName) {
+  const clean = String(teamName || '').trim();
+  if (!clean) return;
+  if (!appState.kasse.steckgeld) appState.kasse.steckgeld = {};
+  const prev = appState.kasse.steckgeld[clean] || { paid: false, paidDate: '' };
+  const nextPaid = !prev.paid;
+  appState.kasse.steckgeld[clean] = {
+    paid: nextPaid,
+    paidDate: nextPaid ? (appState.kasse.date || offsetISO(0)) : ''
+  };
+  persistState();
+  renderKasse();
+  showToast(nextPaid ? `${clean}: 15,00 € Steckgeld als bezahlt markiert ✓` : `${clean}: Steckgeld auf offen gesetzt`);
+}
+
+function addCustomSteckgeldTeam() {
+  const inp = document.getElementById('custom-steckgeld-team');
+  const name = (inp?.value || '').trim();
+  if (!name) {
+    showToast('Bitte Gegnernamen eingeben');
+    return;
+  }
+  if (!appState.kasse.steckgeld) appState.kasse.steckgeld = {};
+  appState.kasse.steckgeld[name] = {
+    paid: true,
+    paidDate: appState.kasse.date || offsetISO(0)
+  };
+  if (inp) inp.value = '';
+  persistState();
+  renderKasse();
+  showToast(`${name} (+15,00 € Steckgeld) eingetragen ✓`);
+}
+
+function removeSteckgeldTeam(teamName) {
+  if (!appState.kasse.steckgeld || !appState.kasse.steckgeld[teamName]) return;
+  delete appState.kasse.steckgeld[teamName];
+  persistState();
+  renderKasse();
+  showToast(`${teamName} aus Steckgeld-Liste entfernt`);
+}
+
+/* --- TSV- & Team-Monatsabrechnung inkl. manueller TSV-Korrektur --- */
+function getTsvAdjKey(ym, drinkId) {
+  return `${ym}::${drinkId}`;
+}
+
+function openTsvAdjustModal(ym, drinkId, drinkName, autoQty, autoTsvAmount) {
+  const key = getTsvAdjKey(ym, drinkId);
+  const adj = appState.kasse.tsvAdjustments?.[key] || null;
+  const curQty = adj && typeof adj.qty === 'number' ? adj.qty : autoQty;
+  const curAmt = adj && typeof adj.amount === 'number' ? adj.amount : autoTsvAmount;
+  const safeName = esc(drinkName).replace(/'/g, "\\'");
+
+  openModal(`
+    <h3 style="margin:0 0 6px;">✏️ TSV-Abrechnung korrigieren</h3>
+    <p style="font-size:0.78rem; color:var(--text-muted); margin:0 0 12px;">
+      <strong>${esc(drinkName)}</strong> (${esc(fmtMonthLabel(ym))}) · Automatisch berechnet: <strong>${autoQty} Stk. / ${formatEuro(autoTsvAmount)}</strong>
+    </p>
+    <div style="display:grid; gap:10px;">
+      <div>
+        <label class="field-label" for="tsv-adj-qty">Menge (Stück / Flaschen)</label>
+        <input type="number" id="tsv-adj-qty" min="0" step="1" value="${curQty}" />
+      </div>
+      <div>
+        <label class="field-label" for="tsv-adj-amt">TSV-Betrag (€)</label>
+        <input type="number" id="tsv-adj-amt" min="0" step="0.50" value="${Number(curAmt).toFixed(2)}" />
+      </div>
+      <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:4px;">
+        ${adj ? `<button type="button" class="btn btn-red btn-sm" onclick="resetTsvAdjustment('${esc(ym)}', '${esc(drinkId)}', '${safeName}')">Auto-Wert wiederherstellen</button>` : '<span></span>'}
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-ghost" onclick="closeModal()">Abbrechen</button>
+          <button type="button" class="btn btn-gold" onclick="saveTsvAdjustment('${esc(ym)}', '${esc(drinkId)}', '${safeName}')">Speichern</button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function saveTsvAdjustment(ym, drinkId, drinkName) {
+  const qtyVal = parseInt(document.getElementById('tsv-adj-qty')?.value || '0', 10);
+  const amtVal = parseFloat(String(document.getElementById('tsv-adj-amt')?.value || '0').replace(',', '.'));
+
+  if (isNaN(qtyVal) || qtyVal < 0 || isNaN(amtVal) || amtVal < 0) {
+    showToast('Bitte gültige Werte eingeben');
+    return;
+  }
+
+  if (!appState.kasse.tsvAdjustments) appState.kasse.tsvAdjustments = {};
+  appState.kasse.tsvAdjustments[getTsvAdjKey(ym, drinkId)] = {
+    qty: qtyVal,
+    amount: Math.round(amtVal * 100) / 100
+  };
+  persistState();
+  closeModal();
+  renderKasse();
+  showToast(`TSV-Wert für ${drinkName} angepasst ✓`);
+}
+
+function resetTsvAdjustment(ym, drinkId, drinkName) {
+  if (!appState.kasse.tsvAdjustments) return;
+  delete appState.kasse.tsvAdjustments[getTsvAdjKey(ym, drinkId)];
+  persistState();
+  closeModal();
+  renderKasse();
+  showToast(`${drinkName} auf Automatik zurückgesetzt`);
+}
+
 function buildMonthlyDrinkSummary(ym) {
   const allDays = [
     ...(appState.kasse.attendees.length > 0
@@ -4285,33 +4543,61 @@ function buildMonthlyDrinkSummary(ym) {
 
   const allItems = Object.values(byDrinkId).sort((a, b) => a.order - b.order);
   const crateBeers = allItems.filter(item => item.crateSize === 24);
-  const consumedCrateBeers = crateBeers.filter(item => item.qty > 0);
   const otherDrinks = allItems.filter(item => item.crateSize !== 24);
-  const consumedOtherDrinks = otherDrinks.filter(item => item.qty > 0);
+  const adjustments = appState.kasse.tsvAdjustments || {};
 
   let totalFullCrates = 0;
   let totalLooseBeerBottles = 0;
   let totalCrateBeerBottles = 0;
   let tsvBeerAmount = 0;
+  let tsvTotalQty = 0;
 
   crateBeers.forEach(b => {
-    const crates = Math.floor(b.qty / 24);
-    const rest = b.qty % 24;
-    const itemTsvAmount = crates * TSV_CRATE_PRICE + rest * (TSV_CRATE_PRICE / 24);
-    b.fullCrates = crates;
-    b.restBottles = rest;
-    b.tsvAmount = itemTsvAmount;
-    totalCrateBeerBottles += b.qty;
-    totalFullCrates += crates;
-    totalLooseBeerBottles += rest;
-    tsvBeerAmount += itemTsvAmount;
+    const autoCrates = Math.floor(b.qty / 24);
+    const autoRest = b.qty % 24;
+    const autoTsvAmount = autoCrates * TSV_CRATE_PRICE + autoRest * TSV_LOOSE_BOTTLE_PRICE;
+    const adj = adjustments[getTsvAdjKey(ym, b.id)];
+    const isAdjusted = Boolean(adj);
+
+    const effQty = isAdjusted && typeof adj.qty === 'number' ? adj.qty : b.qty;
+    const effAmount = isAdjusted && typeof adj.amount === 'number' ? adj.amount : autoTsvAmount;
+    const effCrates = Math.floor(effQty / 24);
+    const effRest = effQty % 24;
+
+    b.autoQty = b.qty;
+    b.autoTsvAmount = autoTsvAmount;
+    b.effQty = effQty;
+    b.fullCrates = effCrates;
+    b.restBottles = effRest;
+    b.tsvAmount = effAmount;
+    b.isAdjusted = isAdjusted;
+
+    totalCrateBeerBottles += effQty;
+    totalFullCrates += effCrates;
+    totalLooseBeerBottles += effRest;
+    tsvBeerAmount += effAmount;
+    tsvTotalQty += effQty;
   });
 
   let tsvOtherAmount = 0;
   otherDrinks.forEach(d => {
-    d.tsvAmount = d.teamRevenue;
-    tsvOtherAmount += d.teamRevenue;
+    const adj = adjustments[getTsvAdjKey(ym, d.id)];
+    const isAdjusted = Boolean(adj);
+    const effQty = isAdjusted && typeof adj.qty === 'number' ? adj.qty : d.qty;
+    const effAmount = isAdjusted && typeof adj.amount === 'number' ? adj.amount : d.teamRevenue;
+
+    d.autoQty = d.qty;
+    d.autoTsvAmount = d.teamRevenue;
+    d.effQty = effQty;
+    d.tsvAmount = effAmount;
+    d.isAdjusted = isAdjusted;
+
+    tsvOtherAmount += effAmount;
+    tsvTotalQty += effQty;
   });
+
+  const consumedCrateBeers = crateBeers.filter(item => item.qty > 0 || item.isAdjusted);
+  const consumedOtherDrinks = otherDrinks.filter(item => item.qty > 0 || item.isAdjusted);
 
   const totalTsvAmount = tsvBeerAmount + tsvOtherAmount;
   const drinksSurplus = totalTeamRevenue - totalTsvAmount;
@@ -4319,17 +4605,20 @@ function buildMonthlyDrinkSummary(ym) {
   const grandTotalWithTip = totalTeamRevenue + totalTip;
 
   const consumedItems = allItems
-    .filter(item => item.qty > 0)
+    .filter(item => item.qty > 0 || item.isAdjusted)
     .map(item => ({
-      ...item,
-      tsvAmount: item.crateSize === 24 ? item.tsvAmount : item.teamRevenue
+      ...item
     }));
+
+  const steckgeldInfo = calcSteckgeldTotal();
+  const cashBoxInfo = calcCashBoxTotals();
 
   return {
     ym,
     monthLabel: fmtMonthLabel(ym),
     activeEvenings,
     totalItems,
+    tsvTotalQty,
     consumedItems,
     crateBeers,
     consumedCrateBeers,
@@ -4344,7 +4633,10 @@ function buildMonthlyDrinkSummary(ym) {
     totalTip,
     drinksSurplus,
     totalClubSurplus,
-    grandTotalWithTip
+    grandTotalWithTip,
+    steckgeldTeams: steckgeldInfo.paidTeams,
+    steckgeldAmount: steckgeldInfo.totalAmount,
+    cashBoxInfo
   };
 }
 
@@ -4355,25 +4647,29 @@ function setKasseReportMonth(ym) {
 }
 
 function setKasseReportMode(mode) {
-  ui.kasseReportMode = mode === 'team' ? 'team' : 'tsv';
+  if (mode === 'team' || mode === 'steckgeld') {
+    ui.kasseReportMode = mode;
+  } else {
+    ui.kasseReportMode = 'tsv';
+  }
   renderKasse();
 }
 
 async function copyKasseMonthlyList() {
   const summary = buildMonthlyDrinkSummary(ui.kasseReportMonth);
-  const isTeam = ui.kasseReportMode === 'team';
+  const mode = ui.kasseReportMode;
   const lines = [];
 
-  if (!isTeam) {
+  if (mode === 'tsv') {
     lines.push(`📋 TSV SPARRIESHOOP – GETRÄNKEABRECHNUNG (${summary.monthLabel})`);
     lines.push(`Abende: ${summary.activeEvenings} · TSV-Abrechnungssumme: ${formatEuro(summary.totalTsvAmount)}`);
-    lines.push('(Bier: 20,00 € je 24er-Kiste / anteilig je Flasche · ohne Trinkgeld)');
+    lines.push('(Bier: 25,00 € je 24er-Kiste · 2,00 € je Restflasche · ohne Trinkgeld)');
     lines.push('');
 
     if (summary.consumedCrateBeers.length > 0) {
-      lines.push('📦 KISTENBIER (20,00 € / 24er-Kiste):');
+      lines.push('📦 KISTENBIER (25,00 € / 24er-Kiste · 2,00 € / Restflasche):');
       summary.consumedCrateBeers.forEach(b => {
-        lines.push(`• ${b.name}: ${formatCrateBreakdown(b.qty, 24)} (${b.qty} Fl.) → ${formatEuro(b.tsvAmount)}`);
+        lines.push(`• ${b.name}: ${formatCrateBreakdown(b.effQty, 24)} (${b.effQty} Fl.) → ${formatEuro(b.tsvAmount)}${b.isAdjusted ? ' [manuell]' : ''}`);
       });
       lines.push('');
     }
@@ -4381,7 +4677,7 @@ async function copyKasseMonthlyList() {
     if (summary.consumedOtherDrinks.length > 0) {
       lines.push('🥤 WEITERE GETRÄNKE:');
       summary.consumedOtherDrinks.forEach(d => {
-        lines.push(`• ${d.name}: ${d.qty} Stk. → ${formatEuro(d.tsvAmount)}`);
+        lines.push(`• ${d.name}: ${d.effQty} Stk. → ${formatEuro(d.tsvAmount)}${d.isAdjusted ? ' [manuell]' : ''}`);
       });
       lines.push('');
     }
@@ -4389,13 +4685,22 @@ async function copyKasseMonthlyList() {
     if (summary.consumedItems.length === 0) {
       lines.push('Keine Getränke in diesem Monat gebucht.');
     }
+  } else if (mode === 'steckgeld') {
+    const sg = appState.kasse.steckgeld || {};
+    const paidList = Object.entries(sg).filter(([, v]) => v && v.paid).map(([k]) => k);
+    lines.push(`🎯 STECKGELLD-ÜBERSICHT (15,00 € PAUSCHALE)`);
+    lines.push(`Bezahlt: ${paidList.length} Gegner (${formatEuro(summary.steckgeldAmount)})`);
+    lines.push(paidList.length ? paidList.map(n => `• ${n}: 15,00 € ✓`).join('\n') : 'Noch keine Zahlungen markiert.');
   } else {
+    const diffCash = summary.cashBoxInfo.totalCash - summary.totalClubSurplus;
     lines.push(`🍻 LOS DARTOS – INTERNE TEAM-KASSE (${summary.monthLabel})`);
     lines.push(`Getränke-Gesamtumsatz: ${formatEuro(summary.totalTeamRevenue)}`);
     lines.push(`Trinkgeld gesamt: ${formatEuro(summary.totalTip)}`);
     lines.push(`Gesamteinnahmen inkl. Trinkgeld: ${formatEuro(summary.grandTotalWithTip)}`);
-    lines.push(`Abzug TSV-Abrechnung (20 € / Kiste): -${formatEuro(summary.totalTsvAmount)}`);
-    lines.push(`➡️ Für Mannschaftskasse (Überschuss): ${formatEuro(summary.totalClubSurplus)}`);
+    lines.push(`Abzug TSV-Abrechnung (25 € / Kiste · 2 € / Restfl.): -${formatEuro(summary.totalTsvAmount)}`);
+    lines.push(`➡️ Soll für Mannschaftskasse (Überschuss): ${formatEuro(summary.totalClubSurplus)}`);
+    lines.push(`🪙 Geldkasse Ist (Münzen ${formatEuro(summary.cashBoxInfo.coinsSum)} + Scheine ${formatEuro(summary.cashBoxInfo.billsSum)}): ${formatEuro(summary.cashBoxInfo.totalCash)}`);
+    lines.push(`⚖️ Gegenrechnung (Ist − Soll): ${diffCash >= 0 ? '+' : ''}${formatEuro(diffCash)}`);
     lines.push('');
 
     if (summary.consumedItems.length > 0) {
@@ -4410,13 +4715,13 @@ async function copyKasseMonthlyList() {
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(text);
-      showToast(isTeam ? 'Team-Kassenübersicht kopiert! 📋' : 'TSV-Abrechnung kopiert! 📋');
+      showToast('Übersicht kopiert! 📋');
       return;
     }
   } catch (e) {}
 
   openModal(`
-    <h3 style="margin:0 0 8px;">📋 Abrechnung kopieren</h3>
+    <h3 style="margin:0 0 8px;">📋 Übersicht kopieren</h3>
     <textarea rows="11" readonly onclick="this.select()">${esc(text)}</textarea>
     <div style="display:flex; justify-content:flex-end; margin-top:10px;">
       <button type="button" class="btn btn-gold" onclick="closeModal()">Schließen</button>
@@ -4731,7 +5036,7 @@ function renderKasse() {
   } else if (ui.kasseSubTab === 'druck') {
     const ym = ui.kasseReportMonth || (appState.kasse.date || offsetISO(0)).slice(0, 7);
     const summary = buildMonthlyDrinkSummary(ym);
-    const isTeam = ui.kasseReportMode === 'team';
+    const mode = ui.kasseReportMode;
 
     const reportHeaderCardHtml = `
       <div class="card no-print">
@@ -4745,14 +5050,15 @@ function renderKasse() {
             <button type="button" class="btn btn-gold btn-sm" onclick="window.print()">🖨️ Drucken / PDF</button>
           </div>
         </div>
-        <div class="segmented cols-2">
-          <button type="button" class="seg-btn ${!isTeam ? 'active' : ''}" onclick="setKasseReportMode('tsv')">🏛️ TSV-Abrechnung (20 € / Kiste)</button>
-          <button type="button" class="seg-btn ${isTeam ? 'active-gold' : ''}" onclick="setKasseReportMode('team')">🍻 Team-Kasse (+ Trinkgeld)</button>
+        <div class="segmented cols-3">
+          <button type="button" class="seg-btn ${mode === 'tsv' ? 'active' : ''}" onclick="setKasseReportMode('tsv')">🏛️ TSV (25 € / Kiste)</button>
+          <button type="button" class="seg-btn ${mode === 'team' ? 'active-gold' : ''}" onclick="setKasseReportMode('team')">🍻 Team-Kasse</button>
+          <button type="button" class="seg-btn ${mode === 'steckgeld' ? 'active' : ''}" onclick="setKasseReportMode('steckgeld')">🎯 Steckgeld (15 €)</button>
         </div>
       </div>
     `;
 
-    if (!isTeam) {
+    if (mode === 'tsv') {
       wrap.innerHTML = navHtml + reportHeaderCardHtml + `
         <div class="card">
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
@@ -4763,29 +5069,34 @@ function renderKasse() {
             <span class="badge badge-gold" style="font-size:0.86rem;">TSV-Summe: ${formatEuro(summary.totalTsvAmount)}</span>
           </div>
           <p style="margin:0; font-size:0.78rem; color:var(--text-muted);">
-            Abrechnungsgrundlage: <strong>${formatEuro(TSV_CRATE_PRICE)} je 24er-Kiste Bier</strong> (anteilig ${formatEuro(TSV_CRATE_PRICE / 24)} je Einzelflasche) sowie weitere Getränke laut Vereinbarung. Trinkgeld ist hier nicht enthalten.
+            Abrechnungsgrundlage: <strong>${formatEuro(TSV_CRATE_PRICE)} je 24er-Kiste Bier</strong>, <strong>${formatEuro(TSV_LOOSE_BOTTLE_PRICE)} je Restflasche</strong> sowie weitere Getränke. Bei Unstimmigkeiten kannst du jede Zeile über <strong>✏️</strong> manuell korrigieren.
           </p>
         </div>
 
         <div class="card">
           <h2 class="card-title">
             <span>📦 Bier-Kisten für TSV (${esc(summary.monthLabel)})</span>
-            <span class="badge badge-gold">20,00 € / 24er-Kiste</span>
+            <span class="badge badge-gold">25,00 € / Kiste · 2,00 € / Restfl.</span>
           </h2>
           <div class="grid-2" style="margin-bottom:10px;">
             ${summary.crateBeers.map(b => {
-              const hasSales = b.qty > 0;
+              const hasSales = b.effQty > 0 || b.isAdjusted;
+              const safeName = esc(b.name).replace(/'/g, "\\'");
               return `
                 <div class="tourney-box" style="margin:0; border-color:${hasSales ? 'var(--gold-border)' : 'var(--border)'}; opacity:${hasSales ? '1' : '0.68'};">
                   <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
                     <strong style="font-size:0.88rem;">🍺 ${esc(b.name)}</strong>
-                    <span class="badge ${hasSales ? 'badge-gold' : 'badge-muted'}">${b.qty} Fl.</span>
+                    <div style="display:flex; align-items:center; gap:4px;">
+                      <span class="badge ${hasSales ? 'badge-gold' : 'badge-muted'}">${b.effQty} Fl.</span>
+                      <button type="button" class="btn btn-ghost btn-sm" style="min-height:24px; padding:1px 6px;" onclick="openTsvAdjustModal('${esc(ym)}', '${esc(b.id)}', '${safeName}', ${b.autoQty}, ${b.autoTsvAmount})">✏️</button>
+                    </div>
                   </div>
                   <div style="font-size:1.02rem; font-weight:900; color:${hasSales ? 'var(--gold-bright)' : 'var(--text-main)'};">
-                    ${formatCrateBreakdown(b.qty, 24)}
+                    ${formatCrateBreakdown(b.effQty, 24)}
                   </div>
                   <div style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">
                     TSV-Betrag: <strong style="color:var(--text-main);">${formatEuro(b.tsvAmount)}</strong>
+                    ${b.isAdjusted ? ' · <span style="color:var(--gold);">manuell</span>' : ''}
                   </div>
                 </div>
               `;
@@ -4810,32 +5121,48 @@ function renderKasse() {
                   <th>Menge / Kisten</th>
                   <th class="num">Stk.</th>
                   <th class="num">TSV-Betrag</th>
+                  <th class="num no-print">Korrektur</th>
                 </tr>
               </thead>
               <tbody>
                 ${summary.consumedItems.length === 0
-                  ? '<tr><td colspan="4">Keine Getränke in diesem Monat gebucht.</td></tr>'
-                  : summary.consumedItems.map(item => `
-                    <tr>
-                      <td><strong>${esc(item.name)}</strong></td>
-                      <td>${item.crateSize === 24 ? formatCrateBreakdown(item.qty, 24) : `${item.qty} Stk.`}</td>
-                      <td class="num">${item.qty}</td>
-                      <td class="num"><strong>${formatEuro(item.tsvAmount)}</strong></td>
-                    </tr>
-                  `).join('')}
+                  ? '<tr><td colspan="5">Keine Getränke in diesem Monat gebucht.</td></tr>'
+                  : summary.consumedItems.map(item => {
+                      const safeName = esc(item.name).replace(/'/g, "\\'");
+                      return `
+                        <tr>
+                          <td><strong>${esc(item.name)}</strong>${item.isAdjusted ? ' <span class="badge badge-gold">manuell</span>' : ''}</td>
+                          <td>${item.crateSize === 24 ? formatCrateBreakdown(item.effQty, 24) : `${item.effQty} Stk.`}</td>
+                          <td class="num">${item.effQty}</td>
+                          <td class="num"><strong>${formatEuro(item.tsvAmount)}</strong></td>
+                          <td class="num no-print">
+                            <button type="button" class="btn btn-ghost btn-sm" style="min-height:26px; padding:2px 7px;" onclick="openTsvAdjustModal('${esc(ym)}', '${esc(item.id)}', '${safeName}', ${item.autoQty}, ${item.autoTsvAmount})">✏️</button>
+                          </td>
+                        </tr>
+                      `;
+                    }).join('')}
               </tbody>
               <tfoot>
                 <tr>
                   <th colspan="2">Gesamt TSV (${summary.activeEvenings} ${summary.activeEvenings === 1 ? 'Abend' : 'Abende'})</th>
-                  <th class="num">${summary.totalItems}</th>
+                  <th class="num">${summary.tsvTotalQty}</th>
                   <th class="num" style="color:var(--gold-bright);">${formatEuro(summary.totalTsvAmount)}</th>
+                  <th class="no-print"></th>
                 </tr>
               </tfoot>
             </table>
           </div>
         </div>
       `;
-    } else {
+    } else if (mode === 'team') {
+      const cash = summary.cashBoxInfo;
+      const diffCash = Math.round((cash.totalCash - summary.totalClubSurplus) * 100) / 100;
+      const diffBadge = Math.abs(diffCash) < 0.005
+        ? '<span class="badge badge-green">✓ Passt genau (0,00 €)</span>'
+        : (diffCash > 0
+          ? `<span class="badge badge-gold">+${formatEuro(diffCash)} Überschuss in Kasse</span>`
+          : `<span class="badge badge-red">−${formatEuro(Math.abs(diffCash))} Differenz</span>`);
+
       wrap.innerHTML = navHtml + reportHeaderCardHtml + `
         <div class="card" style="border-color:var(--gold-border);">
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
@@ -4843,7 +5170,7 @@ function renderKasse() {
               <span class="badge badge-gold">🍻 INTERNE MANNSCHAFTSKASSE</span>
               <h2 class="card-title" style="margin:6px 0 0;"><span>Los Dartos Team-Kasse · ${esc(summary.monthLabel)}</span></h2>
             </div>
-            <span class="badge badge-green" style="font-size:0.86rem;">Für Team-Kasse: ${formatEuro(summary.totalClubSurplus)}</span>
+            <span class="badge badge-green" style="font-size:0.86rem;">Soll Team-Kasse: ${formatEuro(summary.totalClubSurplus)}</span>
           </div>
 
           <div style="display:grid; gap:6px;">
@@ -4860,13 +5187,78 @@ function renderKasse() {
               <strong>${formatEuro(summary.grandTotalWithTip)}</strong>
             </div>
             <div class="drink-row" style="margin:0;">
-              <span>Abzug TSV-Abrechnung (20 € / Kiste)</span>
+              <span>Abzug TSV-Abrechnung (25 € / Kiste · 2 € / Restfl.)</span>
               <strong style="color:#fca5a5;">− ${formatEuro(summary.totalTsvAmount)}</strong>
             </div>
             <div class="drink-row" style="margin:0; border-color:var(--green-border); background:var(--green-bg);">
-              <span style="font-weight:900;">➡️ Überschuss für Mannschaftskasse</span>
+              <span style="font-weight:900;">➡️ Soll für Mannschaftskasse (Überschuss)</span>
               <strong style="font-size:1.05rem; color:#86efac;">${formatEuro(summary.totalClubSurplus)}</strong>
             </div>
+          </div>
+        </div>
+
+        <div class="card" style="border-color:var(--green-border);">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+            <h2 class="card-title" style="margin:0;"><span>💼 Digitale Geldkasse &amp; Gegenrechnung</span></h2>
+            ${diffBadge}
+          </div>
+          <p style="margin:0 0 10px; font-size:0.78rem; color:var(--text-muted);">
+            Zähle Münzen und Scheine aus der Kasse[cite: 7] ein – unten wird direkt gegen das Soll der Mannschaftskasse gegengerechnet.
+          </p>
+
+          <div class="grid-2" style="margin-bottom:10px;">
+            <div class="tourney-box" style="margin:0;">
+              <div style="font-weight:800; font-size:0.84rem; color:var(--gold); margin-bottom:8px;">🪙 Münzen (${cash.coinsCount} Stk. · ${formatEuro(cash.coinsSum)})</div>
+              <div style="display:grid; gap:6px;">
+                ${COIN_DENOMINATIONS.map(c => {
+                  const cnt = Math.max(0, parseInt(appState.kasse.cashBox?.coins?.[c.key] || 0, 10) || 0);
+                  return `
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:0.8rem;">
+                      <span style="min-width:44px; font-weight:700;">${c.label}</span>
+                      <div style="display:flex; align-items:center; gap:4px;">
+                        <button type="button" class="step-btn" style="width:28px; height:28px; font-size:0.95rem;" onclick="stepCashBoxDenom('coins', '${c.key}', -1)">−</button>
+                        <input type="number" min="0" value="${cnt}" style="width:52px; min-height:28px; padding:2px 4px; text-align:center; font-size:0.8rem;" onchange="setCashBoxDenomExact('coins', '${c.key}', this.value)" />
+                        <button type="button" class="step-btn plus" style="width:28px; height:28px; font-size:0.95rem;" onclick="stepCashBoxDenom('coins', '${c.key}', 1)">+</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <div class="tourney-box" style="margin:0;">
+              <div style="font-weight:800; font-size:0.84rem; color:var(--gold); margin-bottom:8px;">💶 Scheine (${cash.billsCount} Stk. · ${formatEuro(cash.billsSum)})</div>
+              <div style="display:grid; gap:6px;">
+                ${BILL_DENOMINATIONS.map(b => {
+                  const cnt = Math.max(0, parseInt(appState.kasse.cashBox?.bills?.[b.key] || 0, 10) || 0);
+                  return `
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:0.8rem;">
+                      <span style="min-width:48px; font-weight:700;">${b.label}</span>
+                      <div style="display:flex; align-items:center; gap:4px;">
+                        <button type="button" class="step-btn" style="width:28px; height:28px; font-size:0.95rem;" onclick="stepCashBoxDenom('bills', '${b.key}', -1)">−</button>
+                        <input type="number" min="0" value="${cnt}" style="width:52px; min-height:28px; padding:2px 4px; text-align:center; font-size:0.8rem;" onchange="setCashBoxDenomExact('bills', '${b.key}', this.value)" />
+                        <button type="button" class="step-btn plus" style="width:28px; height:28px; font-size:0.95rem;" onclick="stepCashBoxDenom('bills', '${b.key}', 1)">+</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+
+          <div style="display:grid; gap:6px;">
+            <div class="drink-row" style="margin:0;">
+              <span>Ist-Bestand in Geldkasse (Münzen + Scheine)</span>
+              <strong style="color:var(--gold-bright);">${formatEuro(cash.totalCash)}</strong>
+            </div>
+            <div class="drink-row" style="margin:0;">
+              <span>Gegenrechnung (Ist ${formatEuro(cash.totalCash)} − Soll ${formatEuro(summary.totalClubSurplus)})</span>
+              <strong style="color:${diffCash >= 0 ? '#86efac' : '#fca5a5'};">${diffCash >= 0 ? '+' : ''}${formatEuro(diffCash)}</strong>
+            </div>
+          </div>
+
+          <div class="no-print" style="display:flex; justify-content:flex-end; margin-top:8px;">
+            <button type="button" class="btn btn-red btn-sm" onclick="resetCashBoxCounts()">Zählung auf 0,00 € setzen</button>
           </div>
         </div>
 
@@ -4908,6 +5300,58 @@ function renderKasse() {
           </div>
         </div>
       `;
+    } else {
+      const sgMap = appState.kasse.steckgeld || {};
+      const knownTeams = Array.from(new Set([
+        ...GUEST_TEAMS_3A,
+        ...Object.keys(sgMap)
+      ]));
+      const sgTotals = calcSteckgeldTotal();
+
+      wrap.innerHTML = navHtml + reportHeaderCardHtml + `
+        <div class="card" style="border-color:var(--gold-border);">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+            <div>
+              <span class="badge badge-gold">🎯 STECKGELLD-PAUSCHALE (15,00 €)</span>
+              <h2 class="card-title" style="margin:6px 0 0;"><span>Gegner-Steckgeld Übersicht</span></h2>
+            </div>
+            <span class="badge badge-green" style="font-size:0.86rem;">Bezahlt: ${sgTotals.paidTeams} · ${formatEuro(sgTotals.totalAmount)}</span>
+          </div>
+          <p style="margin:0 0 10px; font-size:0.78rem; color:var(--text-muted);">
+            Hier kannst du für jeden Gegner eintragen, ob die <strong>15,00 € Steckgeldpauschale</strong> bezahlt wurde.
+          </p>
+
+          <div style="display:flex; gap:6px; margin-bottom:10px;">
+            <input type="text" id="custom-steckgeld-team" placeholder="Weiteren Gegner / Team eintragen..." onkeydown="if(event.key==='Enter') addCustomSteckgeldTeam()" />
+            <button type="button" class="btn btn-gold btn-sm" onclick="addCustomSteckgeldTeam()">+ Team (15 €)</button>
+          </div>
+
+          <div style="display:grid; gap:6px;">
+            ${knownTeams.map(team => {
+              const entry = sgMap[team] || { paid: false, paidDate: '' };
+              const isPaid = Boolean(entry.paid);
+              const safeTeam = esc(team).replace(/'/g, "\\'");
+              const isCustom = !GUEST_TEAMS_3A.includes(team);
+              return `
+                <div class="drink-row" style="margin:0; border-color:${isPaid ? 'var(--green-border)' : 'var(--border)'}; background:${isPaid ? 'var(--green-bg)' : 'var(--bg-elevated)'};">
+                  <div style="min-width:0; flex:1;">
+                    <strong>${esc(team)}</strong>
+                    <div style="font-size:0.72rem; color:var(--text-muted);">
+                      Pauschale: <strong>${formatEuro(STECK_GELD_FEE)}</strong>${isPaid && entry.paidDate ? ` · bezahlt am ${fmtDate(entry.paidDate)}` : ''}
+                    </div>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:6px;">
+                    <button type="button" class="btn btn-sm ${isPaid ? 'btn-green' : 'btn-ghost'}" onclick="toggleSteckgeldTeam('${safeTeam}')">
+                      ${isPaid ? '✓ 15,00 € Bezahlt' : 'Offen (15 €)'}
+                    </button>
+                    ${isCustom ? `<button type="button" class="btn btn-red btn-sm" style="min-height:28px; padding:2px 7px;" onclick="removeSteckgeldTeam('${safeTeam}')">✕</button>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
     }
   } else if (ui.kasseSubTab === 'backup') {
     wrap.innerHTML = navHtml + `
@@ -4929,7 +5373,7 @@ function renderKasse() {
             <div class="drink-row" style="flex-wrap:wrap;">
               <div style="min-width:140px; flex:1;">
                 <strong>${esc(d.name)}</strong>
-                <div style="font-size:0.72rem; color:var(--text-muted);">${esc(d.category)} ${isCrate ? '· 📦 24 Fl. = 1 Kiste (TSV 20,00 €)' : ''}</div>
+                <div style="font-size:0.72rem; color:var(--text-muted);">${esc(d.category)} ${isCrate ? '· 📦 24 Fl. = 1 Kiste (TSV 25,00 € · Restfl. 2,00 €)' : ''}</div>
               </div>
               <div style="display:flex; align-items:center; gap:6px;">
                 <button type="button" class="btn btn-sm ${isCrate ? 'btn-gold' : 'btn-ghost'}" onclick="toggleKasseDrinkCrate('${d.id}')" title="24er-Kiste an/aus">
@@ -5108,7 +5552,7 @@ function openKasseBookingModal(attId) {
           <button type="button" class="btn btn-red btn-sm" onclick="setKasseTipExact('${att.id}', 0)">0 €</button>
         </div>
         <label class="field-label" for="kasse-tip-exact-input">Genauer Trinkgeld-Betrag (€)</label>
-        <input type="number" step="0.50" min="0" value="${tipSum.toFixed(2)}" onchange="setKasseTipExact('${att.id}', this.value)" />
+        <input type="number" id="kasse-tip-exact-input" step="0.50" min="0" value="${tipSum.toFixed(2)}" onchange="setKasseTipExact('${att.id}', this.value)" />
       </div>
     `}
 
@@ -5245,6 +5689,9 @@ Object.assign(window, turnierModule, {
   openPlayerProfileModal, openPlayerEditModal, selectEditCardTheme, uploadPlayerPhoto, removePlayerPhoto, savePlayerProfile,
   openAddPlayerModal, confirmAddKaderPlayer, deletePlayerFromKader,
   unlockKasse, lockKasse, setKasseSubTab, setKasseReportMonth, setKasseReportMode, copyKasseMonthlyList,
+  openTsvAdjustModal, saveTsvAdjustment, resetTsvAdjustment,
+  stepCashBoxDenom, setCashBoxDenomExact, resetCashBoxCounts,
+  toggleSteckgeldTeam, addCustomSteckgeldTeam, removeSteckgeldTeam,
   updateKasseDate, updateKasseType, updateKasseGuestTeam, setGuestPayMode,
   toggleAttendeeTabbed, toggleGuestGroupTabbed, toggleGuestGroupPaid, remindOpenKassePayers,
   toggleKasseAttendee, addKasseGuestPlayer,
