@@ -14,6 +14,8 @@
    Schritt 10: Gegner- & Spielort-Infos (Spielstätte, Maps-Link, Kapitäne, HHEDL-Link)
    Schritt 11: Kasse – Trinkgeld-Reiter (ausgenommen von Monatsabrechnung),
                "Hat angeschrieben" + Erinnerung, Anlass-Auswahl & Gäste einzeln/zusammen
+   Schritt 12: Zwei getrennte Monats- & Druckabrechnungen (TSV-Abrechnung à 20 € / Kiste
+               vs. Team-Kasse inkl. Trinkgeld, Gesamtumsatz & Überschuss)
    ============================================================================ */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -37,6 +39,7 @@ const DEFAULT_SYNC_URL = 'https://raw.githubusercontent.com/tschierstedt/los-dar
 const FIREBASE_APP_ID = 'los-dartos-app';
 const ONESIGNAL_APP_ID = 'c543a4c6-6818-4c5a-9fec-b5b32f632479';
 const PUSH_ENDPOINT_URL = 'https://netlify-2m1i.netlify.app/.netlify/functions/send-push';
+const TSV_CRATE_PRICE = 20.00;
 const firebaseConfig = {
   apiKey: "AIzaSyAdaxmEL9TudtNkjqjEYDhuIMYHeJgp73M",
   authDomain: "los-dartos-app.firebaseapp.com",
@@ -394,7 +397,7 @@ function getAboutPhotoSrc(entry) {
 
 function createDefaultState() {
   return {
-    schemaVersion: 17,
+    schemaVersion: 18,
     cleanedPlaceholdersV1: true,
     homeCardOrder: ['games', 'appointments', 'pinboard', 'about'],
     homeVenue: { ...DEFAULT_HOME_VENUE },
@@ -619,6 +622,7 @@ const ui = {
   kasseUnlocked: false,
   kasseSubTab: 'buchen',
   kasseReportMonth: offsetISO(0).slice(0, 7),
+  kasseReportMode: 'tsv',
   kasseModalTab: 'drinks',
   isSyncingExternal: false,
   pushReady: false,
@@ -3931,7 +3935,7 @@ async function deletePlayerFromKader(playerId) {
 }
 
 /* ============================================================================
-   TAB 5: KASSE (GETRÄNKEBUCHUNG + TRINKGELD + ANSCHREIBEN + GÄSTE + MONAT)
+   TAB 5: KASSE (GETRÄNKEBUCHUNG + TRINKGELD + ANSCHREIBEN + GÄSTE + 2 MONATSABRECHNUNGEN)
    ============================================================================ */
 function calcKasseDrinksOnly(att) {
   let sum = 0;
@@ -4097,19 +4101,20 @@ function buildMonthlyDrinkSummary(ym) {
       price: Number(d.price || 0),
       crateSize: getDrinkCrateSize(d),
       qty: 0,
-      revenue: 0,
+      teamRevenue: 0,
       order: idx
     };
   });
 
   let activeEvenings = 0;
-  let totalRevenue = 0;
+  let totalTeamRevenue = 0;
+  let totalTip = 0;
   let totalItems = 0;
 
-  // Hinweis: Trinkgeld (att.tip) wird bewusst NICHT in die Monatsabrechnung eingerechnet.
   monthDays.forEach(day => {
     let dayHasDrinks = false;
     (day.attendees || []).forEach(att => {
+      totalTip += Math.max(0, Number(att.tip || 0));
       for (const [dId, rawQty] of Object.entries(att.drinks || {})) {
         const qty = Number(rawQty || 0);
         if (qty <= 0) continue;
@@ -4123,15 +4128,15 @@ function buildMonthlyDrinkSummary(ym) {
             price: 0,
             crateSize: 0,
             qty: 0,
-            revenue: 0,
+            teamRevenue: 0,
             order: 999
           };
         }
         const entry = byDrinkId[dId];
         entry.qty += qty;
         const rev = entry.price * qty;
-        entry.revenue += rev;
-        totalRevenue += rev;
+        entry.teamRevenue += rev;
+        totalTeamRevenue += rev;
         totalItems += qty;
       }
     });
@@ -4139,32 +4144,67 @@ function buildMonthlyDrinkSummary(ym) {
   });
 
   const allItems = Object.values(byDrinkId).sort((a, b) => a.order - b.order);
-  const consumedItems = allItems.filter(item => item.qty > 0);
   const crateBeers = allItems.filter(item => item.crateSize === 24);
   const consumedCrateBeers = crateBeers.filter(item => item.qty > 0);
+  const otherDrinks = allItems.filter(item => item.crateSize !== 24);
+  const consumedOtherDrinks = otherDrinks.filter(item => item.qty > 0);
 
   let totalFullCrates = 0;
   let totalLooseBeerBottles = 0;
   let totalCrateBeerBottles = 0;
+  let tsvBeerAmount = 0;
 
   crateBeers.forEach(b => {
+    const crates = Math.floor(b.qty / 24);
+    const rest = b.qty % 24;
+    const itemTsvAmount = crates * TSV_CRATE_PRICE + rest * (TSV_CRATE_PRICE / 24);
+    b.fullCrates = crates;
+    b.restBottles = rest;
+    b.tsvAmount = itemTsvAmount;
     totalCrateBeerBottles += b.qty;
-    totalFullCrates += Math.floor(b.qty / 24);
-    totalLooseBeerBottles += (b.qty % 24);
+    totalFullCrates += crates;
+    totalLooseBeerBottles += rest;
+    tsvBeerAmount += itemTsvAmount;
   });
+
+  let tsvOtherAmount = 0;
+  otherDrinks.forEach(d => {
+    d.tsvAmount = d.teamRevenue;
+    tsvOtherAmount += d.teamRevenue;
+  });
+
+  const totalTsvAmount = tsvBeerAmount + tsvOtherAmount;
+  const drinksSurplus = totalTeamRevenue - totalTsvAmount;
+  const totalClubSurplus = drinksSurplus + totalTip;
+  const grandTotalWithTip = totalTeamRevenue + totalTip;
+
+  const consumedItems = allItems
+    .filter(item => item.qty > 0)
+    .map(item => ({
+      ...item,
+      tsvAmount: item.crateSize === 24 ? item.tsvAmount : item.teamRevenue
+    }));
 
   return {
     ym,
     monthLabel: fmtMonthLabel(ym),
     activeEvenings,
-    totalRevenue,
     totalItems,
     consumedItems,
     crateBeers,
     consumedCrateBeers,
+    consumedOtherDrinks,
     totalFullCrates,
     totalLooseBeerBottles,
-    totalCrateBeerBottles
+    totalCrateBeerBottles,
+    tsvBeerAmount,
+    tsvOtherAmount,
+    totalTsvAmount,
+    totalTeamRevenue,
+    totalTip,
+    drinksSurplus,
+    totalClubSurplus,
+    grandTotalWithTip
   };
 }
 
@@ -4174,47 +4214,70 @@ function setKasseReportMonth(ym) {
   renderKasse();
 }
 
+function setKasseReportMode(mode) {
+  ui.kasseReportMode = mode === 'team' ? 'team' : 'tsv';
+  renderKasse();
+}
+
 async function copyKasseMonthlyList() {
   const summary = buildMonthlyDrinkSummary(ui.kasseReportMonth);
-  const lines = [
-    `🍻 LOS DARTOS – Getränke-Monatsabrechnung (${summary.monthLabel})`,
-    `Abende: ${summary.activeEvenings} · Gesamtumsatz: ${formatEuro(summary.totalRevenue)}`,
-    ''
-  ];
+  const isTeam = ui.kasseReportMode === 'team';
+  const lines = [];
 
-  if (summary.consumedCrateBeers.length > 0) {
-    lines.push('📦 BIER-KISTEN (24 Fl. = 1 Kiste, einzeln je Sorte):');
-    summary.consumedCrateBeers.forEach(b => {
-      lines.push(`• ${b.name}: ${formatCrateBreakdown(b.qty, 24)} (${b.qty} Fl. · ${formatEuro(b.revenue)})`);
-    });
+  if (!isTeam) {
+    lines.push(`📋 TSV SPARRIESHOOP – GETRÄNKEABRECHNUNG (${summary.monthLabel})`);
+    lines.push(`Abende: ${summary.activeEvenings} · TSV-Abrechnungssumme: ${formatEuro(summary.totalTsvAmount)}`);
+    lines.push('(Bier: 20,00 € je 24er-Kiste / anteilig je Flasche · ohne Trinkgeld)');
     lines.push('');
-  }
 
-  const otherDrinks = summary.consumedItems.filter(item => item.crateSize !== 24);
-  if (otherDrinks.length > 0) {
-    lines.push('🥤 WEITERE GETRÄNKE:');
-    otherDrinks.forEach(d => {
-      lines.push(`• ${d.name}: ${d.qty} Stk. (${formatEuro(d.revenue)})`);
-    });
+    if (summary.consumedCrateBeers.length > 0) {
+      lines.push('📦 KISTENBIER (20,00 € / 24er-Kiste):');
+      summary.consumedCrateBeers.forEach(b => {
+        lines.push(`• ${b.name}: ${formatCrateBreakdown(b.qty, 24)} (${b.qty} Fl.) → ${formatEuro(b.tsvAmount)}`);
+      });
+      lines.push('');
+    }
+
+    if (summary.consumedOtherDrinks.length > 0) {
+      lines.push('🥤 WEITERE GETRÄNKE:');
+      summary.consumedOtherDrinks.forEach(d => {
+        lines.push(`• ${d.name}: ${d.qty} Stk. → ${formatEuro(d.tsvAmount)}`);
+      });
+      lines.push('');
+    }
+
+    if (summary.consumedItems.length === 0) {
+      lines.push('Keine Getränke in diesem Monat gebucht.');
+    }
+  } else {
+    lines.push(`🍻 LOS DARTOS – INTERNE TEAM-KASSE (${summary.monthLabel})`);
+    lines.push(`Getränke-Gesamtumsatz: ${formatEuro(summary.totalTeamRevenue)}`);
+    lines.push(`Trinkgeld gesamt: ${formatEuro(summary.totalTip)}`);
+    lines.push(`Gesamteinnahmen inkl. Trinkgeld: ${formatEuro(summary.grandTotalWithTip)}`);
+    lines.push(`Abzug TSV-Abrechnung: -${formatEuro(summary.totalTsvAmount)}`);
+    lines.push(`➡️ Für Mannschaftskasse (Überschuss): ${formatEuro(summary.totalClubSurplus)}`);
     lines.push('');
-  }
 
-  if (summary.consumedItems.length === 0) {
-    lines.push('Keine Getränke in diesem Monat gebucht.');
+    if (summary.consumedItems.length > 0) {
+      lines.push('🥤 GETRÄNKE-UMSATZ (KARTENPREISE):');
+      summary.consumedItems.forEach(item => {
+        lines.push(`• ${item.name}: ${item.qty} Stk. (${formatEuro(item.teamRevenue)})`);
+      });
+    }
   }
 
   const text = lines.join('\n');
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(text);
-      showToast('Getränke- & Kistenliste für WhatsApp kopiert! 📋');
+      showToast(isTeam ? 'Team-Kassenübersicht kopiert! 📋' : 'TSV-Abrechnung kopiert! 📋');
       return;
     }
   } catch (e) {}
 
   openModal(`
-    <h3 style="margin:0 0 8px;">📋 Monatsliste kopieren</h3>
-    <textarea rows="10" readonly onclick="this.select()">${esc(text)}</textarea>
+    <h3 style="margin:0 0 8px;">📋 Abrechnung kopieren</h3>
+    <textarea rows="11" readonly onclick="this.select()">${esc(text)}</textarea>
     <div style="display:flex; justify-content:flex-end; margin-top:10px;">
       <button type="button" class="btn btn-gold" onclick="closeModal()">Schließen</button>
     </div>
@@ -4528,99 +4591,184 @@ function renderKasse() {
   } else if (ui.kasseSubTab === 'druck') {
     const ym = ui.kasseReportMonth || (appState.kasse.date || offsetISO(0)).slice(0, 7);
     const summary = buildMonthlyDrinkSummary(ym);
+    const isTeam = ui.kasseReportMode === 'team';
 
-    wrap.innerHTML = navHtml + `
+    const reportHeaderCardHtml = `
       <div class="card no-print">
-        <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:10px; flex-wrap:wrap;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
           <div style="flex:1; min-width:170px;">
             <label class="field-label" for="kasse-report-month">Monat wählen</label>
             <input type="month" id="kasse-report-month" value="${esc(ym)}" onchange="setKasseReportMonth(this.value)" />
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-green btn-sm" onclick="copyKasseMonthlyList()">📋 Einkaufsliste kopieren</button>
+            <button type="button" class="btn btn-green btn-sm" onclick="copyKasseMonthlyList()">📋 Liste kopieren</button>
             <button type="button" class="btn btn-gold btn-sm" onclick="window.print()">🖨️ Drucken / PDF</button>
           </div>
         </div>
-      </div>
-
-      <div class="card">
-        <h2 class="card-title">
-          <span>📦 Bier-Kisten je Sorte (${esc(summary.monthLabel)})</span>
-          <span class="badge badge-gold">24 Flaschen = 1 Kiste</span>
-        </h2>
-
-        <div class="grid-2" style="margin-bottom:10px;">
-          ${summary.crateBeers.map(b => {
-            const crates = Math.floor(b.qty / 24);
-            const rest = b.qty % 24;
-            const hasSales = b.qty > 0;
-            return `
-              <div class="tourney-box" style="margin:0; border-color:${hasSales ? 'var(--gold-border)' : 'var(--border)'}; opacity:${hasSales ? '1' : '0.68'};">
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
-                  <strong style="font-size:0.88rem;">🍺 ${esc(b.name)}</strong>
-                  <span class="badge ${hasSales ? 'badge-gold' : 'badge-muted'}">${b.qty} Fl.</span>
-                </div>
-                <div style="font-size:1.05rem; font-weight:900; color:${crates > 0 ? 'var(--gold-bright)' : 'var(--text-main)'};">
-                  ${formatCrateBreakdown(b.qty, 24)}
-                </div>
-                <div style="font-size:0.74rem; color:var(--text-muted); margin-top:2px;">
-                  ${crates > 0 ? `${crates} volle ${crates === 1 ? 'Kiste' : 'Kisten'}${rest > 0 ? ` + ${rest} Einzelfl.` : ''}` : (rest > 0 ? `Noch ${24 - rest} Fl. bis zur vollen Kiste` : 'Kein Verbrauch')} · ${formatEuro(b.revenue)}
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-
-        <div class="drink-row" style="margin:0; border-color:var(--green-border); background:var(--green-bg);">
-          <span style="font-size:0.82rem; font-weight:800;">🍺 Kistenbier gesamt (${summary.activeEvenings} ${summary.activeEvenings === 1 ? 'Abend' : 'Abende'})</span>
-          <strong style="color:var(--gold-bright);">${summary.totalCrateBeerBottles} Fl. (${formatCrateBreakdown(summary.totalCrateBeerBottles, 24)})</strong>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2 class="card-title">
-          <span>📊 Getränke-Monatsabrechnung – ${esc(summary.monthLabel)}</span>
-          <span class="badge badge-gold">Umsatz: ${formatEuro(summary.totalRevenue)}</span>
-        </h2>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Getränk</th>
-                <th>Kategorie</th>
-                <th>Kisten / Einheit</th>
-                <th class="num">Stk.</th>
-                <th class="num">Umsatz</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${summary.consumedItems.length === 0
-                ? '<tr><td colspan="5">Keine Getränke in diesem Monat gebucht.</td></tr>'
-                : summary.consumedItems.map(item => `
-                  <tr>
-                    <td><strong>${esc(item.name)}</strong></td>
-                    <td style="color:var(--text-muted);">${esc(item.category)}</td>
-                    <td>
-                      ${item.crateSize === 24
-                        ? `<strong style="color:var(--gold-bright);">${formatCrateBreakdown(item.qty, 24)}</strong>`
-                        : `${item.qty} Stk.`}
-                    </td>
-                    <td class="num">${item.qty}</td>
-                    <td class="num"><strong>${formatEuro(item.revenue)}</strong></td>
-                  </tr>
-                `).join('')}
-            </tbody>
-            <tfoot>
-              <tr>
-                <th colspan="3">Gesamt ${esc(summary.monthLabel)} (${summary.activeEvenings} ${summary.activeEvenings === 1 ? 'Abend' : 'Abende'})</th>
-                <th class="num">${summary.totalItems}</th>
-                <th class="num" style="color:var(--gold-bright);">${formatEuro(summary.totalRevenue)}</th>
-              </tr>
-            </tfoot>
-          </table>
+        <div class="segmented cols-2">
+          <button type="button" class="seg-btn ${!isTeam ? 'active' : ''}" onclick="setKasseReportMode('tsv')">🏛️ TSV-Abrechnung (20 € / Kiste)</button>
+          <button type="button" class="seg-btn ${isTeam ? 'active-gold' : ''}" onclick="setKasseReportMode('team')">🍻 Team-Kasse (+ Trinkgeld)</button>
         </div>
       </div>
     `;
+
+    if (!isTeam) {
+      wrap.innerHTML = navHtml + reportHeaderCardHtml + `
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+            <div>
+              <span class="badge badge-green">🏛️ OFFIZIELLE TSV-ABRECHNUNG</span>
+              <h2 class="card-title" style="margin:6px 0 0;"><span>TSV Sparrieshoop · ${esc(summary.monthLabel)}</span></h2>
+            </div>
+            <span class="badge badge-gold" style="font-size:0.86rem;">TSV-Summe: ${formatEuro(summary.totalTsvAmount)}</span>
+          </div>
+          <p style="margin:0; font-size:0.78rem; color:var(--text-muted);">
+            Abrechnungsgrundlage: <strong>${formatEuro(TSV_CRATE_PRICE)} je 24er-Kiste Bier</strong> (anteilig ${formatEuro(TSV_CRATE_PRICE / 24)} je Einzelflasche) sowie weitere Getränke laut Vereinbarung. Trinkgeld ist hier nicht enthalten.
+          </p>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">
+            <span>📦 Bier-Kisten für TSV (${esc(summary.monthLabel)})</span>
+            <span class="badge badge-gold">20,00 € / 24er-Kiste</span>
+          </h2>
+          <div class="grid-2" style="margin-bottom:10px;">
+            ${summary.crateBeers.map(b => {
+              const hasSales = b.qty > 0;
+              return `
+                <div class="tourney-box" style="margin:0; border-color:${hasSales ? 'var(--gold-border)' : 'var(--border)'}; opacity:${hasSales ? '1' : '0.68'};">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+                    <strong style="font-size:0.88rem;">🍺 ${esc(b.name)}</strong>
+                    <span class="badge ${hasSales ? 'badge-gold' : 'badge-muted'}">${b.qty} Fl.</span>
+                  </div>
+                  <div style="font-size:1.02rem; font-weight:900; color:${hasSales ? 'var(--gold-bright)' : 'var(--text-main)'};">
+                    ${formatCrateBreakdown(b.qty, 24)}
+                  </div>
+                  <div style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">
+                    TSV-Betrag: <strong style="color:var(--text-main);">${formatEuro(b.tsvAmount)}</strong>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <div class="drink-row" style="margin:0; border-color:var(--green-border); background:var(--green-bg);">
+            <span style="font-size:0.82rem; font-weight:800;">🍺 Kistenbier TSV gesamt (${formatCrateBreakdown(summary.totalCrateBeerBottles, 24)})</span>
+            <strong style="color:var(--gold-bright);">${formatEuro(summary.tsvBeerAmount)}</strong>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">
+            <span>📄 TSV-Abrechnungsliste – ${esc(summary.monthLabel)}</span>
+            <span class="badge badge-gold">${formatEuro(summary.totalTsvAmount)}</span>
+          </h2>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Getränk</th>
+                  <th>Menge / Kisten</th>
+                  <th class="num">Stk.</th>
+                  <th class="num">TSV-Betrag</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${summary.consumedItems.length === 0
+                  ? '<tr><td colspan="4">Keine Getränke in diesem Monat gebucht.</td></tr>'
+                  : summary.consumedItems.map(item => `
+                    <tr>
+                      <td><strong>${esc(item.name)}</strong></td>
+                      <td>${item.crateSize === 24 ? formatCrateBreakdown(item.qty, 24) : `${item.qty} Stk.`}</td>
+                      <td class="num">${item.qty}</td>
+                      <td class="num"><strong>${formatEuro(item.tsvAmount)}</strong></td>
+                    </tr>
+                  `).join('')}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th colspan="2">Gesamt TSV (${summary.activeEvenings} ${summary.activeEvenings === 1 ? 'Abend' : 'Abende'})</th>
+                  <th class="num">${summary.totalItems}</th>
+                  <th class="num" style="color:var(--gold-bright);">${formatEuro(summary.totalTsvAmount)}</th>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      `;
+    } else {
+      wrap.innerHTML = navHtml + reportHeaderCardHtml + `
+        <div class="card" style="border-color:var(--gold-border);">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <div>
+              <span class="badge badge-gold">🍻 INTERNE MANNSCHAFTSKASSE</span>
+              <h2 class="card-title" style="margin:6px 0 0;"><span>Los Dartos Team-Kasse · ${esc(summary.monthLabel)}</span></h2>
+            </div>
+            <span class="badge badge-green" style="font-size:0.86rem;">Für Team-Kasse: ${formatEuro(summary.totalClubSurplus)}</span>
+          </div>
+
+          <div style="display:grid; gap:6px;">
+            <div class="drink-row" style="margin:0;">
+              <span>Getränke-Gesamtumsatz (Kartenpreise)</span>
+              <strong>${formatEuro(summary.totalTeamRevenue)}</strong>
+            </div>
+            <div class="drink-row" style="margin:0;">
+              <span>🪙 Trinkgeld gesamt (nicht im Getränkeumsatz)</span>
+              <strong style="color:var(--gold-bright);">${formatEuro(summary.totalTip)}</strong>
+            </div>
+            <div class="drink-row" style="margin:0;">
+              <span>Gesamteinnahmen inkl. Trinkgeld</span>
+              <strong>${formatEuro(summary.grandTotalWithTip)}</strong>
+            </div>
+            <div class="drink-row" style="margin:0;">
+              <span>Abzug TSV-Abrechnung (20 € / Kiste)</span>
+              <strong style="color:#fca5a5;">− ${formatEuro(summary.totalTsvAmount)}</strong>
+            </div>
+            <div class="drink-row" style="margin:0; border-color:var(--green-border); background:var(--green-bg);">
+              <span style="font-weight:900;">➡️ Überschuss für Mannschaftskasse</span>
+              <strong style="font-size:1.05rem; color:#86efac;">${formatEuro(summary.totalClubSurplus)}</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">
+            <span>📊 Getränke-Umsatz im Detail – ${esc(summary.monthLabel)}</span>
+            <span class="badge badge-gold">${formatEuro(summary.totalTeamRevenue)}</span>
+          </h2>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Getränk</th>
+                  <th>Kategorie</th>
+                  <th class="num">Stk.</th>
+                  <th class="num">Umsatz</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${summary.consumedItems.length === 0
+                  ? '<tr><td colspan="4">Keine Getränke in diesem Monat gebucht.</td></tr>'
+                  : summary.consumedItems.map(item => `
+                    <tr>
+                      <td><strong>${esc(item.name)}</strong></td>
+                      <td style="color:var(--text-muted);">${esc(item.category)}</td>
+                      <td class="num">${item.qty}</td>
+                      <td class="num"><strong>${formatEuro(item.teamRevenue)}</strong></td>
+                    </tr>
+                  `).join('')}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th colspan="2">Getränke gesamt (${summary.activeEvenings} ${summary.activeEvenings === 1 ? 'Abend' : 'Abende'})</th>
+                  <th class="num">${summary.totalItems}</th>
+                  <th class="num" style="color:var(--gold-bright);">${formatEuro(summary.totalTeamRevenue)}</th>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      `;
+    }
   } else if (ui.kasseSubTab === 'backup') {
     wrap.innerHTML = navHtml + `
       ${admin ? `
@@ -4641,7 +4789,7 @@ function renderKasse() {
             <div class="drink-row" style="flex-wrap:wrap;">
               <div style="min-width:140px; flex:1;">
                 <strong>${esc(d.name)}</strong>
-                <div style="font-size:0.72rem; color:var(--text-muted);">${esc(d.category)} ${isCrate ? '· 📦 24 Fl. = 1 Kiste' : ''}</div>
+                <div style="font-size:0.72rem; color:var(--text-muted);">${esc(d.category)} ${isCrate ? '· 📦 24 Fl. = 1 Kiste (TSV 20,00 €)' : ''}</div>
               </div>
               <div style="display:flex; align-items:center; gap:6px;">
                 <button type="button" class="btn btn-sm ${isCrate ? 'btn-gold' : 'btn-ghost'}" onclick="toggleKasseDrinkCrate('${d.id}')" title="24er-Kiste an/aus">
@@ -4806,7 +4954,7 @@ function openKasseBookingModal(attId) {
       <div class="tourney-box" style="margin:0;">
         <div style="font-weight:800; font-size:0.9rem; color:var(--gold); margin-bottom:4px;">🪙 Trinkgeld erfassen</div>
         <p style="font-size:0.76rem; color:var(--text-muted); margin:0 0 10px;">
-          Zählt zur heutigen Abend-Summe des Spielers, taucht aber <strong>nicht</strong> in der Getränke-Monatsabrechnung auf.
+          Zählt zur heutigen Abend-Summe des Spielers und fließt in die Team-Kasse, taucht aber <strong>nicht</strong> in der TSV-Getränkeabrechnung auf.
         </p>
         <div style="display:flex; justify-content:center; align-items:center; gap:12px; margin-bottom:12px;">
           <button type="button" class="step-btn" onclick="addKasseTip('${att.id}', -0.5)">−</button>
@@ -4956,7 +5104,7 @@ Object.assign(window, turnierModule, {
   saveSyncUrl, openEditEventModal, saveEventModal, deleteEvent,
   openPlayerProfileModal, openPlayerEditModal, selectEditCardTheme, uploadPlayerPhoto, removePlayerPhoto, savePlayerProfile,
   openAddPlayerModal, confirmAddKaderPlayer, deletePlayerFromKader,
-  unlockKasse, lockKasse, setKasseSubTab, setKasseReportMonth, copyKasseMonthlyList,
+  unlockKasse, lockKasse, setKasseSubTab, setKasseReportMonth, setKasseReportMode, copyKasseMonthlyList,
   updateKasseDate, updateKasseType, updateKasseGuestTeam, setGuestPayMode,
   toggleAttendeeTabbed, toggleGuestGroupTabbed, toggleGuestGroupPaid, remindOpenKassePayers,
   toggleKasseAttendee, addKasseGuestPlayer,
