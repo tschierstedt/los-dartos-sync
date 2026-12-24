@@ -11,6 +11,7 @@
    Schritt 8: Offizielle Ankündigungen im Benachrichtigungs-Center & Glocken-Badge
    Schritt 9: Nur 1 nächstes Spiel auf Home + Box "Anstehende Termine"
               inkl. Benachrichtigungen & Mehrfach-/Serien-Generator
+   Schritt 10: Gegner- & Spielort-Infos (Adresse, Google Maps, Kapitäne, HHEDL-Link)
    ============================================================================ */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -41,6 +42,13 @@ const firebaseConfig = {
   storageBucket: "los-dartos-app.firebasestorage.app",
   messagingSenderId: "933251807766",
   appId: "1:933251807766:web:c2e8b517db945935089337"
+};
+
+const DEFAULT_HOME_VENUE = {
+  venue: 'Clubheim Am Rosengarten (TSV Sparrieshoop)',
+  address: 'Am Rosengarten, 25365 Klein Offenseth-Sparrieshoop',
+  captains: 'Tino Schierstedt',
+  hhedlUrl: ''
 };
 
 const CARD_THEMES = [
@@ -296,6 +304,36 @@ function evaluatePokalOutcome(ev) {
   return { status: 'draw', label: raw, badgeClass: 'badge-muted' };
 }
 
+function normalizeTeamKey(name) {
+  return String(name || '').trim().toLowerCase();
+}
+
+function getTeamDirectoryEntry(opponentName) {
+  const dir = appState.teamDirectory || {};
+  if (dir[opponentName]) return dir[opponentName];
+  const targetKey = normalizeTeamKey(opponentName);
+  const matchedKey = Object.keys(dir).find(k => normalizeTeamKey(k) === targetKey);
+  return matchedKey ? dir[matchedKey] : null;
+}
+
+function getMatchLocationInfo(ev) {
+  if (!ev) return { venue: '', address: '', captains: '', hhedlUrl: '', mapsUrl: '' };
+  const base = ev.isHome
+    ? { ...DEFAULT_HOME_VENUE, ...(appState.homeVenue || {}) }
+    : { venue: '', address: '', captains: '', hhedlUrl: '', ...(getTeamDirectoryEntry(ev.opponent) || {}) };
+
+  const venue = String(ev.venue || base.venue || '').trim();
+  const address = String(ev.address || base.address || '').trim();
+  const captains = String(ev.captains || base.captains || '').trim();
+  const hhedlUrl = String(ev.hhedlUrl || base.hhedlUrl || '').trim();
+  const queryText = [venue, address].filter(Boolean).join(', ');
+  const mapsUrl = queryText
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(queryText)}`
+    : '';
+
+  return { venue, address, captains, hhedlUrl, mapsUrl };
+}
+
 /* ============================================================================
    LADEBILDSCHIRM-STEUERUNG
    ============================================================================ */
@@ -344,9 +382,11 @@ function getAboutPhotoSrc(entry) {
 
 function createDefaultState() {
   return {
-    schemaVersion: 15,
+    schemaVersion: 16,
     cleanedPlaceholdersV1: true,
     homeCardOrder: ['games', 'appointments', 'pinboard', 'about'],
+    homeVenue: { ...DEFAULT_HOME_VENUE },
+    teamDirectory: {},
     announcement: {
       active: false,
       id: '',
@@ -459,6 +499,12 @@ function ensureStateIntegrity(st) {
     if (!validThemes.has(p.cardTheme)) p.cardTheme = 'club';
   });
 
+  if (!st.homeVenue || typeof st.homeVenue !== 'object') {
+    st.homeVenue = { ...DEFAULT_HOME_VENUE };
+  }
+  if (!st.teamDirectory || typeof st.teamDirectory !== 'object') {
+    st.teamDirectory = {};
+  }
   if (!st.announcement || typeof st.announcement !== 'object') {
     st.announcement = def.announcement;
   }
@@ -1187,6 +1233,19 @@ async function runExternalSync(silent = true) {
       appState.pokalMeta.competitionName = data.pokal.competitionName.trim();
     }
 
+    if (data.teams && typeof data.teams === 'object') {
+      Object.entries(data.teams).forEach(([teamName, info]) => {
+        if (!teamName || !info) return;
+        const existingInfo = appState.teamDirectory[teamName] || {};
+        appState.teamDirectory[teamName] = {
+          venue: existingInfo.venue || info.venue || '',
+          address: existingInfo.address || info.address || '',
+          captains: existingInfo.captains || info.captains || '',
+          hhedlUrl: existingInfo.hhedlUrl || info.hhedlUrl || ''
+        };
+      });
+    }
+
     if (data.hhedl && Array.isArray(data.hhedl.table) && data.hhedl.table.length > 0) {
       appState.tableHhedl = data.hhedl.table.map((r, i) => ({
         rank: r.rank || (i + 1),
@@ -1241,6 +1300,10 @@ async function runExternalSync(silent = true) {
         if (m.dateEnd) existing.dateEnd = m.dateEnd;
         if (m.roundLabel || m.round) existing.roundLabel = m.roundLabel || m.round;
         if (m.deadline) existing.pokalDeadline = m.deadline;
+        if (m.venue && !existing.venue) existing.venue = m.venue;
+        if (m.address && !existing.address) existing.address = m.address;
+        if (m.captains && !existing.captains) existing.captains = m.captains;
+        if (m.hhedlUrl && !existing.hhedlUrl) existing.hhedlUrl = m.hhedlUrl;
         if (typeof m.isHome === 'boolean') existing.isHome = m.isHome;
       } else {
         appState.events.push({
@@ -1254,6 +1317,10 @@ async function runExternalSync(silent = true) {
           opponent: oppClean,
           isHome: typeof m.isHome === 'boolean' ? m.isHome : true,
           score: m.score || '',
+          venue: m.venue || '',
+          address: m.address || '',
+          captains: m.captains || '',
+          hhedlUrl: m.hhedlUrl || '',
           votes: {},
           comments: []
         });
@@ -1839,7 +1906,7 @@ function attachLongPressReorder(el, contextType, index) {
   };
 
   el.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('button, input, select, textarea, label')) {
+    if (e.target.closest('button, input, select, textarea, label, a')) {
       if (e.target.closest('button') !== el) return;
     }
     startX = e.clientX;
@@ -2739,7 +2806,7 @@ async function deleteAboutPhoto(idx) {
 }
 
 /* ============================================================================
-   TAB 2: SPIELPLAN, POKAL, ABSTIMMUNGEN & TABELLE
+   TAB 2: SPIELPLAN, POKAL, GEGNER-INFOS, ABSTIMMUNGEN & TABELLE
    ============================================================================ */
 function setScheduleSubView(sub) {
   ui.scheduleSubView = sub;
@@ -2754,6 +2821,67 @@ function setLeagueFilter(lg) {
 function togglePastEventsDrawer() {
   ui.pastEventsExpanded = !ui.pastEventsExpanded;
   renderSpielplan();
+}
+
+function openOpponentInfoModal(opponentName, isHome = false) {
+  if (!isCurrentUserAdmin()) return;
+  const current = isHome
+    ? { ...DEFAULT_HOME_VENUE, ...(appState.homeVenue || {}) }
+    : { venue: '', address: '', captains: '', hhedlUrl: '', ...(getTeamDirectoryEntry(opponentName) || {}) };
+
+  const safeOpp = esc(opponentName).replace(/'/g, "\\'");
+  openModal(`
+    <h3 style="margin:0 0 6px;">📍 ${isHome ? 'Heimspiel-Ort (Los Dartos)' : `Gegner-Infos: ${esc(opponentName)}`}</h3>
+    <p style="font-size:0.78rem; color:var(--text-muted); margin:0 0 12px;">
+      ${isHome
+        ? 'Wird automatisch bei allen Heimspielen angezeigt.'
+        : 'Wird automatisch bei allen Auswärtsspielen gegen diesen Gegner angezeigt.'}
+    </p>
+    <div style="display:grid; gap:10px;">
+      <div>
+        <label class="field-label" for="opp-info-venue">Spielort / Lokal</label>
+        <input type="text" id="opp-info-venue" value="${esc(current.venue || '')}" placeholder="z. B. Clubheim / Gaststätte..." />
+      </div>
+      <div>
+        <label class="field-label" for="opp-info-address">Adresse (für Google Maps)</label>
+        <input type="text" id="opp-info-address" value="${esc(current.address || '')}" placeholder="Straße Nr., PLZ Ort" />
+      </div>
+      <div>
+        <label class="field-label" for="opp-info-captains">Kapitän(e) / Kontakt</label>
+        <input type="text" id="opp-info-captains" value="${esc(current.captains || '')}" placeholder="Name(n) oder Telefonnummer..." />
+      </div>
+      <div>
+        <label class="field-label" for="opp-info-url">HHEDL / Liga-Link (optional)</label>
+        <input type="url" id="opp-info-url" value="${esc(current.hhedlUrl || '')}" placeholder="https://..." />
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+        <button type="button" class="btn btn-ghost" onclick="closeModal()">Abbrechen</button>
+        <button type="button" class="btn btn-gold" onclick="saveOpponentInfoModal('${safeOpp}', ${Boolean(isHome)})">Speichern</button>
+      </div>
+    </div>
+  `);
+}
+
+function saveOpponentInfoModal(opponentName, isHome = false) {
+  if (!isCurrentUserAdmin()) return;
+  const info = {
+    venue: (document.getElementById('opp-info-venue')?.value || '').trim(),
+    address: (document.getElementById('opp-info-address')?.value || '').trim(),
+    captains: (document.getElementById('opp-info-captains')?.value || '').trim(),
+    hhedlUrl: (document.getElementById('opp-info-url')?.value || '').trim()
+  };
+
+  if (isHome) {
+    appState.homeVenue = info;
+  } else {
+    if (!appState.teamDirectory) appState.teamDirectory = {};
+    appState.teamDirectory[opponentName] = info;
+  }
+
+  persistState();
+  closeModal();
+  renderActiveView();
+  showToast('Spielort- & Gegner-Infos gespeichert! 📍');
 }
 
 function openEditPokalMetaModal() {
@@ -2946,6 +3074,9 @@ function renderEventCardHtml(ev, allowExpand = true, prefix = 'ev') {
   const admin = isCurrentUserAdmin();
   const commInputId = `ev-comm-${prefix}-${ev.id}`;
   const pokalOutcome = ev.league === 'pokal' && ev.score ? evaluatePokalOutcome(ev) : null;
+  const loc = getMatchLocationInfo(ev);
+  const hasLocInfo = Boolean(loc.venue || loc.address || loc.captains || loc.hhedlUrl);
+  const safeOpp = esc(ev.opponent).replace(/'/g, "\\'");
 
   return `
     <div class="event-card" ${ev.league === 'pokal' ? 'style="border-color:var(--gold-border);"' : ''}>
@@ -2977,13 +3108,33 @@ function renderEventCardHtml(ev, allowExpand = true, prefix = 'ev') {
       </div>
 
       ${allowExpand ? `
-        <div style="margin-top:8px; display:flex; justify-content:space-between; align-items:center;">
+        <div style="margin-top:8px; display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
           <button type="button" class="btn btn-ghost btn-sm" onclick="toggleEventExpand('${ev.id}')">
-            ${expanded ? '▲ Details ausblenden' : `▼ Teilnehmer & Kommentare (${(ev.comments || []).length})`}
+            ${expanded ? '▲ Details ausblenden' : `▼ Spielort, Teilnehmer & Kommentare (${(ev.comments || []).length})`}
           </button>
         </div>
         ${expanded ? `
           <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--border); font-size:0.8rem;">
+            <div class="tourney-box" style="margin:0 0 10px; border-color:var(--border-light);">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px; flex-wrap:wrap;">
+                <strong style="font-size:0.82rem; color:var(--gold);">📍 Spielort &amp; Infos</strong>
+                ${admin ? `<button type="button" class="btn btn-ghost btn-sm" style="min-height:26px; padding:2px 8px;" onclick="openOpponentInfoModal('${safeOpp}', ${Boolean(ev.isHome)})">✏️ Ort/Infos</button>` : ''}
+              </div>
+              ${hasLocInfo ? `
+                ${loc.venue ? `<div style="margin-bottom:3px;"><strong>Lokal:</strong> ${esc(loc.venue)}</div>` : ''}
+                ${loc.address ? `<div style="margin-bottom:3px; color:var(--text-muted);"><strong>Adresse:</strong> ${esc(loc.address)}</div>` : ''}
+                ${loc.captains ? `<div style="margin-bottom:6px; color:var(--text-muted);"><strong>👑 Kapitän(e):</strong> ${esc(loc.captains)}</div>` : ''}
+                <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">
+                  ${loc.mapsUrl ? `<a href="${loc.mapsUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-green btn-sm" style="text-decoration:none;">🗺️ Google Maps</a>` : ''}
+                  ${loc.hhedlUrl ? `<a href="${esc(loc.hhedlUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-gold btn-sm" style="text-decoration:none;">🔗 HHEDL-Link</a>` : ''}
+                </div>
+              ` : `
+                <div style="color:var(--text-dim); font-size:0.76rem;">
+                  Noch keine Spielort-Infos hinterlegt.${admin ? ' Tippe auf „✏️ Ort/Infos“, um Adresse, Kapitän &amp; HHEDL-Link zu speichern.' : ''}
+                </div>
+              `}
+            </div>
+
             <div style="margin-bottom:4px;"><strong style="color:#86efac;">Dabei:</strong> ${yesList.length ? esc(yesList.join(', ')) : '–'}</div>
             <div style="margin-bottom:4px;"><strong style="color:var(--gold);">Unsicher:</strong> ${maybeList.length ? esc(maybeList.join(', ')) : '–'}</div>
             <div style="margin-bottom:8px;"><strong style="color:#fca5a5;">Raus:</strong> ${noList.length ? esc(noList.join(', ')) : '–'}</div>
@@ -4442,6 +4593,7 @@ Object.assign(window, turnierModule, {
   castAppointmentVote, toggleAppointmentExpand, togglePastAppointmentsDrawer, addAppointmentComment,
   openEditAppointmentModal, saveAppointmentModal, deleteAppointment,
   openGenerateAppointmentsModal, toggleGenAptMode, confirmGenerateAppointments,
+  openOpponentInfoModal, saveOpponentInfoModal,
   openEditPokalMetaModal, savePokalMeta,
   addPinboardPost, deletePinboardPost, openEditAboutModal, saveAboutText, uploadAboutPhoto, deleteAboutPhoto,
   setScheduleSubView, setLeagueFilter, togglePastEventsDrawer, castVote, toggleEventExpand, addEventComment,
