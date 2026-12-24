@@ -21,6 +21,7 @@ function loadExistingData() {
   }
   return {
     updatedAt: null,
+    teams: {},
     hhedl: { table: [], matches: [] },
     pokal: { matches: [] },
     edel: { table: [], matches: [] }
@@ -28,29 +29,37 @@ function loadExistingData() {
 }
 
 /**
- * Liest die aktuelle Tabelle der HHEDL Staffel 3A aus.
+ * Liest die aktuelle Tabelle der HHEDL Staffel 3A sowie die Links zu den Team-Seiten aus.
  */
 async function scrapeHHEDLTable(page) {
   console.log('Lade HHEDL Tabelle:', HHEDL_TABLE_URL);
   await page.goto(HHEDL_TABLE_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForTimeout(1000);
 
-  const rows = await page.evaluate(() => {
+  const { rows, teamLinks } = await page.evaluate(() => {
     const result = [];
+    const links = [];
+    const seenLinks = new Set();
     const tables = Array.from(document.querySelectorAll('table'));
 
     for (const table of tables) {
       const trs = Array.from(table.querySelectorAll('tr'));
       for (const tr of trs) {
-        const cells = Array.from(tr.querySelectorAll('td')).map(td =>
-          (td.innerText || '').replace(/\s+/g, ' ').trim()
-        );
+        const tds = Array.from(tr.querySelectorAll('td'));
+        const cells = tds.map(td => (td.innerText || '').replace(/\s+/g, ' ').trim());
         if (cells.length >= 7) {
           const rankMatch = cells[0].match(/^(\d+)\.?$/);
           if (rankMatch) {
+            const teamName = cells[1];
+            const linkEl = tds[1]?.querySelector('a[href]');
+            if (linkEl && linkEl.href && !seenLinks.has(linkEl.href)) {
+              seenLinks.add(linkEl.href);
+              links.push({ team: teamName, url: linkEl.href });
+            }
+
             result.push({
               rank: parseInt(rankMatch[1], 10),
-              team: cells[1],
+              team: teamName,
               games: parseInt(cells[2], 10) || 0,
               wins: parseInt(cells[3], 10) || 0,
               draws: parseInt(cells[4], 10) || 0,
@@ -65,11 +74,104 @@ async function scrapeHHEDLTable(page) {
       }
       if (result.length >= 5) break;
     }
-    return result;
+    return { rows: result, teamLinks: links };
   });
 
-  console.log(`HHEDL Tabelle: ${rows.length} Teams gefunden.`);
-  return rows;
+  console.log(`HHEDL Tabelle: ${rows.length} Teams gefunden (${teamLinks.length} Team-Links).`);
+  return { rows, teamLinks };
+}
+
+/**
+ * Besucht jede HHEDL-Teamseite und extrahiert Spielort, Adresse, Kapitän(e) und Link.
+ */
+async function scrapeHHEDLTeams(page, teamLinks = [], existingTeams = {}) {
+  const teams = { ...existingTeams };
+  if (!teamLinks || teamLinks.length === 0) {
+    console.log('Keine HHEDL Team-Links zum Auslesen gefunden.');
+    return teams;
+  }
+
+  console.log(`Lade Team-Infos für ${teamLinks.length} Mannschaften...`);
+
+  for (const item of teamLinks) {
+    try {
+      await page.goto(item.url, { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForTimeout(400);
+
+      const info = await page.evaluate(() => {
+        const bodyText = (document.body?.innerText || '').replace(/\r/g, '');
+        const lines = bodyText
+          .split('\n')
+          .map(l => l.replace(/\s+/g, ' ').trim())
+          .filter(Boolean);
+
+        // 1) Tabellenzeilen mit Label -> Wert auslesen
+        const pairs = [];
+        for (const tr of Array.from(document.querySelectorAll('table tr'))) {
+          const cells = Array.from(tr.querySelectorAll('th, td'))
+            .map(c => (c.innerText || '').replace(/\s+/g, ' ').trim())
+            .filter(Boolean);
+          if (cells.length >= 2) {
+            pairs.push({ key: cells[0].toLowerCase(), val: cells.slice(1).join(' · ') });
+          }
+        }
+
+        // 2) Textzeilen mit "Label: Wert" ergänzen
+        for (let i = 0; i < lines.length; i++) {
+          const m = lines[i].match(/^([^:]{2,32}):\s*(.*)$/);
+          if (m) {
+            const key = m[1].trim().toLowerCase();
+            let val = m[2].trim();
+            if (!val && lines[i + 1] && !lines[i + 1].includes(':')) {
+              val = lines[i + 1].trim();
+            }
+            if (val) pairs.push({ key, val });
+          }
+        }
+
+        const findByKeys = (regex) => {
+          const found = pairs
+            .filter(p => regex.test(p.key) && p.val && p.val !== '-')
+            .map(p => p.val);
+          return Array.from(new Set(found));
+        };
+
+        const venueHits = findByKeys(/spielort|lokal|spielstätte|gaststätte|clubheim|vereinsheim|heimspielort/i);
+        const addressHits = findByKeys(/adresse|anschrift|straße|strasse|ort|plz/i);
+        const captainHits = findByKeys(/kapitän|captain|spielführer|ansprechpartner|teamchef|mannschaftsführer/i);
+
+        let venue = venueHits[0] || '';
+        let address = addressHits.join(', ');
+        let captains = captainHits.join(' / ');
+
+        // Fallback für Adresse: Deutsche PLZ (5 Ziffern + Ort) + ggf. vorherige Straßenzeile
+        if (!address) {
+          const plzIdx = lines.findIndex(l => /\b\d{5}\s+[A-Za-zÄÖÜäöüß\-]{2,}/.test(l));
+          if (plzIdx !== -1) {
+            const plzLine = lines[plzIdx].replace(/^(Adresse|Anschrift|Ort)\s*:\s*/i, '').trim();
+            const prevLine = plzIdx > 0 ? lines[plzIdx - 1] : '';
+            const looksLikeStreet = /\d/.test(prevLine) && prevLine.length < 60 && !/tel|fax|mail|http|kapitän/i.test(prevLine);
+            address = looksLikeStreet ? `${prevLine}, ${plzLine}` : plzLine;
+          }
+        }
+
+        return { venue, address, captains };
+      });
+
+      const prev = teams[item.team] || {};
+      teams[item.team] = {
+        venue: info.venue || prev.venue || '',
+        address: info.address || prev.address || '',
+        captains: info.captains || prev.captains || '',
+        hhedlUrl: item.url
+      };
+    } catch (err) {
+      console.warn(`Team-Infos übersprungen (${item.team}):`, err.message);
+    }
+  }
+
+  console.log(`HHEDL Team-Infos: ${Object.keys(teams).length} Teams gespeichert.`);
+  return teams;
 }
 
 /**
@@ -229,7 +331,6 @@ async function extractPokalMatchesFromCurrentPage(page, fallbackRound = '') {
 
     const inferYear = (mm) => {
       const m = parseInt(mm, 10);
-      // Wenn wir im Herbst/Winter sind (Sep-Dez) und ein Termin im Jan-Jul liegt -> nächstes Jahr
       if (currentMonth >= 9 && m <= 7) return currentYear + 1;
       return currentYear;
     };
@@ -348,7 +449,6 @@ async function extractPokalMatchesFromCurrentPage(page, fallbackRound = '') {
       });
     };
 
-    // 1) Bevorzugt: Tabellenzeilen (<tr>) sauber über ihre <td>-Zellen auslesen
     const rows = Array.from(document.querySelectorAll('table tr'));
     for (const tr of rows) {
       const rowText = (tr.innerText || '').replace(/\s+/g, ' ').trim();
@@ -398,7 +498,6 @@ async function extractPokalMatchesFromCurrentPage(page, fallbackRound = '') {
       }
     }
 
-    // 2) Fallback für Karten-/Div-Layouts, falls keine Tabellenzeile gegriffen hat
     if (results.length === 0) {
       const candidates = Array.from(document.querySelectorAll('.card, .match, .game, .row, li, div'));
       const matchedEls = [];
@@ -489,10 +588,8 @@ async function scrapeHHEDLPokal(page) {
     }
   };
 
-  // Startseite auslesen
   collect(await extractPokalMatchesFromCurrentPage(page, 'HHEDL Pokal'));
 
-  // Eventuelle Runden-Links auf pokal.php entdecken (z. B. pokal.php?runde=1..8)
   const roundLinks = await page.evaluate(() => {
     const links = [];
     const seenHref = new Set();
@@ -654,12 +751,16 @@ async function main() {
     let pokalMatches = existing.pokal?.matches || [];
     let edelTable = existing.edel?.table || [];
     let edelMatches = existing.edel?.matches || [];
+    let teams = existing.teams || {};
 
     try {
-      const scrapedTable = await scrapeHHEDLTable(page);
+      const { rows: scrapedTable, teamLinks } = await scrapeHHEDLTable(page);
       if (scrapedTable.length > 0) hhedlTable = scrapedTable;
+      if (teamLinks.length > 0) {
+        teams = await scrapeHHEDLTeams(page, teamLinks, teams);
+      }
     } catch (err) {
-      console.error('Fehler bei HHEDL Tabelle:', err.message);
+      console.error('Fehler bei HHEDL Tabelle / Team-Infos:', err.message);
     }
 
     try {
@@ -692,6 +793,7 @@ async function main() {
         hhedlPokal: HHEDL_POKAL_URL,
         edelTable: EDEL_TABLE_URL
       },
+      teams,
       hhedl: {
         table: hhedlTable,
         matches: hhedlMatches
