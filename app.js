@@ -16,6 +16,7 @@
                "Hat angeschrieben" + Erinnerung, Anlass-Auswahl & Gäste einzeln/zusammen
    Schritt 12: Zwei getrennte Monats- & Druckabrechnungen (TSV-Abrechnung à 20 € / Kiste
                vs. Team-Kasse inkl. Trinkgeld, Gesamtumsatz & Überschuss)
+   Schritt 13: Geburtstagseintrag bei jedem Spieler + automatische Geburtstags-Push-Erinnerung
    ============================================================================ */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -72,6 +73,7 @@ function makeDefaultPlayer(id, name, extra = {}) {
     name,
     nickname: '',
     role: 'Spieler',
+    birthday: '',
     isEdel: false,
     isAdmin: false,
     photo: '',
@@ -175,6 +177,58 @@ function addMonthsISO(isoDate, monthsToAdd = 1) {
 function fmtDate(iso) {
   if (!iso || iso.length < 10) return iso || '';
   return `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
+}
+
+function parseBirthdayMonthDay(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+
+  const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (isoMatch) {
+    const m = parseInt(isoMatch[2], 10);
+    const d = parseInt(isoMatch[3], 10);
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) return { month: m, day: d };
+  }
+
+  const deMatch = s.match(/^(\d{1,2})\.(\d{1,2})\.?(?:\d{2,4})?$/);
+  if (deMatch) {
+    const d = parseInt(deMatch[1], 10);
+    const m = parseInt(deMatch[2], 10);
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) return { month: m, day: d };
+  }
+
+  return null;
+}
+
+function formatBirthdayDisplay(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const parsed = parseBirthdayMonthDay(s);
+  if (!parsed) return s;
+  const dd = String(parsed.day).padStart(2, '0');
+  const mm = String(parsed.month).padStart(2, '0');
+  const yr = s.match(/^(\d{4})-\d{1,2}-\d{1,2}$/)?.[1] || s.match(/^\d{1,2}\.\d{1,2}\.(\d{4})$/)?.[1] || '';
+  return yr ? `${dd}.${mm}.${yr}` : `${dd}.${mm}.`;
+}
+
+function getDaysUntilBirthday(rawBirthday) {
+  const parsed = parseBirthdayMonthDay(rawBirthday);
+  if (!parsed) return null;
+
+  const now = new Date();
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let nextBday = new Date(now.getFullYear(), parsed.month - 1, parsed.day);
+  if (nextBday < startToday) {
+    nextBday = new Date(now.getFullYear() + 1, parsed.month - 1, parsed.day);
+  }
+  return Math.round((nextBday - startToday) / 86400000);
+}
+
+function getUpcomingBirthdays(maxDaysAhead = 14) {
+  return (appState.players || [])
+    .map(p => ({ player: p, daysUntil: getDaysUntilBirthday(p.birthday) }))
+    .filter(item => typeof item.daysUntil === 'number' && item.daysUntil >= 0 && item.daysUntil <= maxDaysAhead)
+    .sort((a, b) => a.daysUntil - b.daysUntil);
 }
 
 function fmtMonthLabel(ym) {
@@ -397,7 +451,7 @@ function getAboutPhotoSrc(entry) {
 
 function createDefaultState() {
   return {
-    schemaVersion: 18,
+    schemaVersion: 19,
     cleanedPlaceholdersV1: true,
     homeCardOrder: ['games', 'appointments', 'pinboard', 'about'],
     homeVenue: { ...DEFAULT_HOME_VENUE },
@@ -446,11 +500,13 @@ function createDefaultState() {
       enabled: true,
       announcements: true,
       appointments: true,
+      birthdays: true,
       pinboard: true,
       votes: true,
       reminderEnabled: true,
       reminderDays: 7,
-      lastReminderDate: ''
+      lastReminderDate: '',
+      lastBirthdayPushDate: ''
     }
   };
 }
@@ -503,7 +559,7 @@ function ensureStateIntegrity(st) {
   if (!st || typeof st !== 'object') return def;
   if (!Array.isArray(st.players) || !st.players.length) st.players = def.players;
 
-  const stringFields = ['nickname', 'role', 'pin', 'cardTheme', 'darts', 'favDouble', 'favCheckout', 'highFinish', 'count180', 'since', 'walkOn', 'motto', 'favDrink'];
+  const stringFields = ['nickname', 'role', 'birthday', 'pin', 'cardTheme', 'darts', 'favDouble', 'favCheckout', 'highFinish', 'count180', 'since', 'walkOn', 'motto', 'favDrink'];
   const validThemes = new Set(CARD_THEMES.map(t => t.key));
 
   st.players.forEach(p => {
@@ -581,6 +637,7 @@ function ensureStateIntegrity(st) {
   if (!st.notifConfig) st.notifConfig = def.notifConfig;
   if (typeof st.notifConfig.announcements !== 'boolean') st.notifConfig.announcements = true;
   if (typeof st.notifConfig.appointments !== 'boolean') st.notifConfig.appointments = true;
+  if (typeof st.notifConfig.birthdays !== 'boolean') st.notifConfig.birthdays = true;
   cleanupLegacyPlaceholders(st);
   return st;
 }
@@ -939,6 +996,7 @@ function ensureAuthenticatedSession() {
       ui.currentUser = player.name;
       renderActiveView();
       checkVotingReminders();
+      checkBirthdayNotifications();
       syncOneSignalPlayerTags();
       return;
     }
@@ -997,6 +1055,7 @@ function finishAppBoot(startExternalSyncNow) {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && cloudWriteAllowed) {
         runExternalSync(true);
+        checkBirthdayNotifications();
       }
     });
   }
@@ -1151,6 +1210,7 @@ async function initFirebaseLiveSync() {
             }
             renderActiveView();
             updateHeaderNotifDot();
+            if (cloudWriteAllowed) checkBirthdayNotifications();
           }
         } catch (err) {
           console.warn('Remote-Parsing Fehler:', err);
@@ -1361,6 +1421,7 @@ async function runExternalSync(silent = true) {
     persistState();
     renderActiveView();
     checkVotingReminders();
+    checkBirthdayNotifications();
     if (!silent) showToast('Spielplan, Pokal & Tabellen aktualisiert!');
   } catch (err) {
     if (!silent) showToast('Sync-Hinweis: ' + err.message);
@@ -1375,7 +1436,7 @@ function manualSyncNow() {
 }
 
 /* ============================================================================
-   BENACHRICHTIGUNGEN, ONESIGNAL PUSH & ABSTIMMUNGS-ERINNERUNG
+   BENACHRICHTIGUNGEN, GEBURTSTAGE, ONESIGNAL PUSH & ABSTIMMUNGS-ERINNERUNG
    ============================================================================ */
 function triggerAppNotification(title, body, options = {}) {
   const { sendRemotePush = false, url = 'https://tschierstedt.github.io/los-dartos-sync/' } = options;
@@ -1388,6 +1449,30 @@ function triggerAppNotification(title, body, options = {}) {
   if (sendRemotePush && appState.notifConfig?.enabled !== false) {
     sendRemotePushNotification(title, body, url);
   }
+}
+
+function checkBirthdayNotifications(forceNotify = false) {
+  const cfg = appState.notifConfig || {};
+  if (!forceNotify && (!cfg.enabled || cfg.birthdays === false)) return;
+
+  const todayBirthdays = getUpcomingBirthdays(0);
+  if (!todayBirthdays.length) {
+    if (forceNotify) showToast('Heute hat niemand aus dem Kader Geburtstag.');
+    return;
+  }
+
+  const today = offsetISO(0);
+  if (!forceNotify && cfg.lastBirthdayPushDate === today) return;
+
+  cfg.lastBirthdayPushDate = today;
+  persistState();
+
+  const names = todayBirthdays.map(x => x.player.name).join(', ');
+  const msg = todayBirthdays.length === 1
+    ? `Heute hat ${names} Geburtstag – herzlichen Glückwunsch! 🎂🎯`
+    : `Heute haben ${names} Geburtstag – herzlichen Glückwunsch! 🎂🎯`;
+
+  triggerAppNotification('🎂 Geburtstag bei Los Dartos!', msg, { sendRemotePush: true });
 }
 
 function getActiveAnnouncementNotification() {
@@ -1586,6 +1671,10 @@ function openNotificationModal() {
         <input type="checkbox" ${cfg.appointments !== false ? 'checked' : ''} onchange="updateNotifSetting('appointments', this.checked)" style="width:20px; height:20px; accent-color:var(--gold);" />
       </label>
       <label class="drink-row" style="cursor:pointer;">
+        <span>🎂 Geburtstags-Erinnerungen (Push)</span>
+        <input type="checkbox" ${cfg.birthdays !== false ? 'checked' : ''} onchange="updateNotifSetting('birthdays', this.checked)" style="width:20px; height:20px; accent-color:var(--gold);" />
+      </label>
+      <label class="drink-row" style="cursor:pointer;">
         <span>📌 Neue Pinnwand-Einträge</span>
         <input type="checkbox" ${cfg.pinboard ? 'checked' : ''} onchange="updateNotifSetting('pinboard', this.checked)" style="width:20px; height:20px; accent-color:var(--gold);" />
       </label>
@@ -1604,7 +1693,10 @@ function openNotificationModal() {
         </select>
       </div>
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-top:4px;">
-        <button type="button" class="btn btn-ghost btn-sm" onclick="checkVotingReminders(true)">⏰ Spiele jetzt prüfen</button>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="checkVotingReminders(true)">⏰ Spiele prüfen</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="checkBirthdayNotifications(true)">🎂 Geburtstage prüfen</button>
+        </div>
         <button type="button" class="btn btn-gold" onclick="closeModal()">Fertig</button>
       </div>
     </div>
@@ -1775,6 +1867,7 @@ function confirmPinSetup(playerId) {
   closeModal(true);
   renderActiveView();
   checkVotingReminders();
+  checkBirthdayNotifications();
   syncOneSignalPlayerTags();
   showToast(`PIN gespeichert – willkommen, ${p.name.split(' ')[0]}! 🎯`);
 }
@@ -1833,6 +1926,7 @@ function confirmPinVerify(playerId) {
   closeModal(true);
   renderActiveView();
   checkVotingReminders();
+  checkBirthdayNotifications();
   syncOneSignalPlayerTags();
   showToast(`Willkommen zurück, ${p.name.split(' ')[0]}! 🎯`);
 }
@@ -2443,8 +2537,39 @@ function confirmGenerateAppointments() {
 }
 
 /* ============================================================================
-   TAB 1: HOME (ANKÜNDIGUNGSFENSTER, BEGRÜSSUNG, 1 NÄCHSTES SPIEL, TERMINE, PINNWAND, ÜBER UNS)
+   TAB 1: HOME (ANKÜNDIGUNGSFENSTER, BEGRÜSSUNG, GEBURTSTAGE, 1 NÄCHSTES SPIEL, TERMINE, PINNWAND, ÜBER UNS)
    ============================================================================ */
+function renderBirthdayBoxHtml() {
+  const upcoming = getUpcomingBirthdays(14);
+  if (!upcoming.length) return '';
+
+  return `
+    <div class="card" style="border-color:var(--gold-border); background:var(--gold-bg);">
+      <h2 class="card-title" style="margin-bottom:6px;">
+        <span>🎂 Geburtstage</span>
+        <span class="badge badge-gold">${upcoming.length}</span>
+      </h2>
+      <div style="display:grid; gap:6px;">
+        ${upcoming.map(item => {
+          const isToday = item.daysUntil === 0;
+          const whenLabel = isToday
+            ? '🎉 HEUTE!'
+            : (item.daysUntil === 1 ? 'Morgen' : `In ${item.daysUntil} Tagen`);
+          return `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:0.84rem;">
+              <div>
+                <strong>${esc(item.player.name)}</strong>
+                <span style="color:var(--text-muted); font-size:0.76rem;"> · ${esc(formatBirthdayDisplay(item.player.birthday))}</span>
+              </div>
+              <span class="badge ${isToday ? 'badge-green' : 'badge-gold'}">${whenLabel}</span>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
 function renderAnnouncementHtml(admin) {
   const ann = appState.announcement;
   if (!ann || !ann.active || (!ann.title && !ann.text)) {
@@ -2605,7 +2730,7 @@ function renderHome() {
   const openReminders = getOpenReminderEvents();
   const remWrap = document.getElementById('home-reminder-banner');
 
-  let topBannersHtml = renderAnnouncementHtml(admin);
+  let topBannersHtml = renderAnnouncementHtml(admin) + renderBirthdayBoxHtml();
 
   if (openReminders.length > 0) {
     const ev = openReminders.sort((a, b) => a.date.localeCompare(b.date))[0];
@@ -3626,6 +3751,13 @@ function openPlayerProfileModal(playerId) {
 
     <div class="ult-bio-grid">
       <div class="ult-bio-row">
+        <span class="ult-bio-ico">🎂</span>
+        <div style="min-width:0;">
+          <div class="ult-bio-lbl">Geburtstag</div>
+          <div class="ult-bio-val">${esc(formatBirthdayDisplay(p.birthday) || 'Noch nicht eingetragen')}</div>
+        </div>
+      </div>
+      <div class="ult-bio-row">
         <span class="ult-bio-ico">🎯</span>
         <div style="min-width:0;">
           <div class="ult-bio-lbl">Darts &amp; Rolle</div>
@@ -3739,8 +3871,8 @@ function openPlayerEditModal(playerId) {
 
       <div class="grid-2">
         <div>
-          <label class="field-label" for="prof-darts">🎯 Darts (Gewicht / Modell)</label>
-          <input type="text" id="prof-darts" value="${esc(p.darts || '')}" placeholder="z. B. 20g Soft / 23g Steel" />
+          <label class="field-label" for="prof-birthday">🎂 Geburtstag</label>
+          <input type="text" id="prof-birthday" value="${esc(p.birthday || '')}" placeholder="z. B. 24.12. oder 15.05.1992" />
         </div>
         <div>
           <label class="field-label" for="prof-since">📅 Dabei seit</label>
@@ -3750,23 +3882,34 @@ function openPlayerEditModal(playerId) {
 
       <div class="grid-2">
         <div>
-          <label class="field-label" for="prof-favdouble">🔥 Lieblingsdoppel</label>
-          <input type="text" id="prof-favdouble" value="${esc(p.favDouble || '')}" placeholder="z. B. D16 oder D20" />
+          <label class="field-label" for="prof-darts">🎯 Darts (Gewicht / Modell)</label>
+          <input type="text" id="prof-darts" value="${esc(p.darts || '')}" placeholder="z. B. 20g Soft / 23g Steel" />
         </div>
         <div>
-          <label class="field-label" for="prof-favcheckout">✅ Lieblings-Checkout</label>
-          <input type="text" id="prof-favcheckout" value="${esc(p.favCheckout || '')}" placeholder="z. B. 40, 81 oder 120" />
+          <label class="field-label" for="prof-favdouble">🔥 Lieblingsdoppel</label>
+          <input type="text" id="prof-favdouble" value="${esc(p.favDouble || '')}" placeholder="z. B. D16 oder D20" />
         </div>
       </div>
 
       <div class="grid-2">
         <div>
+          <label class="field-label" for="prof-favcheckout">✅ Lieblings-Checkout</label>
+          <input type="text" id="prof-favcheckout" value="${esc(p.favCheckout || '')}" placeholder="z. B. 40, 81 oder 120" />
+        </div>
+        <div>
           <label class="field-label" for="prof-highfinish">🏆 High Finish</label>
           <input type="text" id="prof-highfinish" value="${esc(p.highFinish || '')}" placeholder="z. B. 124" />
         </div>
+      </div>
+
+      <div class="grid-2">
         <div>
           <label class="field-label" for="prof-180">⚡ Anzahl 180er</label>
           <input type="text" id="prof-180" value="${esc(p.count180 || '')}" placeholder="z. B. 5" />
+        </div>
+        <div>
+          <label class="field-label" for="prof-favdrink">🍻 Lieblingsgetränk</label>
+          <input type="text" id="prof-favdrink" value="${esc(p.favDrink || '')}" placeholder="z. B. Krombacher, Astra..." />
         </div>
       </div>
 
@@ -3778,11 +3921,6 @@ function openPlayerEditModal(playerId) {
       <div>
         <label class="field-label" for="prof-motto">💬 Spieler-Motto</label>
         <input type="text" id="prof-motto" value="${esc(p.motto || '')}" placeholder="z. B. Doppel gewinnt Spiele!" />
-      </div>
-
-      <div>
-        <label class="field-label" for="prof-favdrink">🍻 Lieblingsgetränk</label>
-        <input type="text" id="prof-favdrink" value="${esc(p.favDrink || '')}" placeholder="z. B. Krombacher, Astra Rotlicht..." />
       </div>
 
       <label class="drink-row" style="cursor:pointer;">
@@ -3874,6 +4012,7 @@ function savePlayerProfile(playerId) {
   p.cardTheme = document.getElementById('prof-theme')?.value || 'club';
   p.nickname = (document.getElementById('prof-nick')?.value || '').trim();
   p.role = (document.getElementById('prof-role')?.value || '').trim() || (p.isAdmin ? 'Admin' : 'Spieler');
+  p.birthday = (document.getElementById('prof-birthday')?.value || '').trim();
   p.darts = (document.getElementById('prof-darts')?.value || '').trim();
   p.since = (document.getElementById('prof-since')?.value || '').trim();
   p.favDouble = (document.getElementById('prof-favdouble')?.value || '').trim();
@@ -3895,6 +4034,7 @@ function savePlayerProfile(playerId) {
     syncOneSignalPlayerTags();
   }
   renderKader();
+  renderHome();
   openPlayerProfileModal(playerId);
   showToast('Ultimate Card gespeichert! 🃏');
 }
@@ -4254,7 +4394,7 @@ async function copyKasseMonthlyList() {
     lines.push(`Getränke-Gesamtumsatz: ${formatEuro(summary.totalTeamRevenue)}`);
     lines.push(`Trinkgeld gesamt: ${formatEuro(summary.totalTip)}`);
     lines.push(`Gesamteinnahmen inkl. Trinkgeld: ${formatEuro(summary.grandTotalWithTip)}`);
-    lines.push(`Abzug TSV-Abrechnung: -${formatEuro(summary.totalTsvAmount)}`);
+    lines.push(`Abzug TSV-Abrechnung (20 € / Kiste): -${formatEuro(summary.totalTsvAmount)}`);
     lines.push(`➡️ Für Mannschaftskasse (Überschuss): ${formatEuro(summary.totalClubSurplus)}`);
     lines.push('');
 
@@ -5088,7 +5228,7 @@ function exportFullBackup() {
    ============================================================================ */
 Object.assign(window, turnierModule, {
   switchView, closeModal, manualSyncNow,
-  openNotificationModal, updateNotifSetting, checkVotingReminders, updateHeaderNotifDot,
+  openNotificationModal, updateNotifSetting, checkVotingReminders, checkBirthdayNotifications, updateHeaderNotifDot,
   enableOneSignalPush, disableOneSignalPush, sendRemotePushNotification,
   openUserSwitcherModal, openAccountModal, openUserSelectionModal, selectPlayerForLogin,
   openPinSetupModal, confirmPinSetup, openPinVerifyModal, confirmPinVerify,
