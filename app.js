@@ -11,7 +11,7 @@
    Schritt 8: Offizielle Ankündigungen im Benachrichtigungs-Center & Glocken-Badge
    Schritt 9: Nur 1 nächstes Spiel auf Home + Box "Anstehende Termine"
               inkl. Benachrichtigungen & Mehrfach-/Serien-Generator
-   Schritt 10: Gegner- & Spielort-Infos (Adresse, Google Maps, Kapitäne, HHEDL-Link)
+   Schritt 10: Gegner- & Spielort-Infos (Spielstätte, Maps-Link, Kapitäne, HHEDL-Link)
    ============================================================================ */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -48,6 +48,7 @@ const DEFAULT_HOME_VENUE = {
   venue: 'Clubheim Am Rosengarten (TSV Sparrieshoop)',
   address: 'Am Rosengarten, 25365 Klein Offenseth-Sparrieshoop',
   captains: 'Stephan Rollauer (Kapitän) · Marcus Haupthoff (Co-Kapitän)',
+  mapsUrl: '',
   hhedlUrl: ''
 };
 
@@ -320,16 +321,17 @@ function getMatchLocationInfo(ev) {
   if (!ev) return { venue: '', address: '', captains: '', hhedlUrl: '', mapsUrl: '' };
   const base = ev.isHome
     ? { ...DEFAULT_HOME_VENUE, ...(appState.homeVenue || {}) }
-    : { venue: '', address: '', captains: '', hhedlUrl: '', ...(getTeamDirectoryEntry(ev.opponent) || {}) };
+    : { venue: '', address: '', captains: '', mapsUrl: '', hhedlUrl: '', ...(getTeamDirectoryEntry(ev.opponent) || {}) };
 
   const venue = String(ev.venue || base.venue || '').trim();
   const address = String(ev.address || base.address || '').trim();
   const captains = String(ev.captains || base.captains || '').trim();
   const hhedlUrl = String(ev.hhedlUrl || base.hhedlUrl || '').trim();
+  const directMapsUrl = String(ev.mapsUrl || base.mapsUrl || '').trim();
   const queryText = [venue, address].filter(Boolean).join(', ');
-  const mapsUrl = queryText
+  const mapsUrl = directMapsUrl || (queryText
     ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(queryText)}`
-    : '';
+    : '');
 
   return { venue, address, captains, hhedlUrl, mapsUrl };
 }
@@ -1238,10 +1240,11 @@ async function runExternalSync(silent = true) {
         if (!teamName || !info) return;
         const existingInfo = appState.teamDirectory[teamName] || {};
         appState.teamDirectory[teamName] = {
-          venue: existingInfo.venue || info.venue || '',
-          address: existingInfo.address || info.address || '',
-          captains: existingInfo.captains || info.captains || '',
-          hhedlUrl: existingInfo.hhedlUrl || info.hhedlUrl || ''
+          venue: info.venue || existingInfo.venue || '',
+          address: info.address || existingInfo.address || '',
+          captains: info.captains || existingInfo.captains || '',
+          mapsUrl: info.mapsUrl || existingInfo.mapsUrl || '',
+          hhedlUrl: info.hhedlUrl || existingInfo.hhedlUrl || ''
         };
       });
     }
@@ -1303,6 +1306,7 @@ async function runExternalSync(silent = true) {
         if (m.venue && !existing.venue) existing.venue = m.venue;
         if (m.address && !existing.address) existing.address = m.address;
         if (m.captains && !existing.captains) existing.captains = m.captains;
+        if (m.mapsUrl && !existing.mapsUrl) existing.mapsUrl = m.mapsUrl;
         if (m.hhedlUrl && !existing.hhedlUrl) existing.hhedlUrl = m.hhedlUrl;
         if (typeof m.isHome === 'boolean') existing.isHome = m.isHome;
       } else {
@@ -1320,6 +1324,7 @@ async function runExternalSync(silent = true) {
           venue: m.venue || '',
           address: m.address || '',
           captains: m.captains || '',
+          mapsUrl: m.mapsUrl || '',
           hhedlUrl: m.hhedlUrl || '',
           votes: {},
           comments: []
@@ -2827,7 +2832,7 @@ function openOpponentInfoModal(opponentName, isHome = false) {
   if (!isCurrentUserAdmin()) return;
   const current = isHome
     ? { ...DEFAULT_HOME_VENUE, ...(appState.homeVenue || {}) }
-    : { venue: '', address: '', captains: '', hhedlUrl: '', ...(getTeamDirectoryEntry(opponentName) || {}) };
+    : { venue: '', address: '', captains: '', mapsUrl: '', hhedlUrl: '', ...(getTeamDirectoryEntry(opponentName) || {}) };
 
   const safeOpp = esc(opponentName).replace(/'/g, "\\'");
   openModal(`
@@ -2839,20 +2844,24 @@ function openOpponentInfoModal(opponentName, isHome = false) {
     </p>
     <div style="display:grid; gap:10px;">
       <div>
-        <label class="field-label" for="opp-info-venue">Spielort / Lokal</label>
-        <input type="text" id="opp-info-venue" value="${esc(current.venue || '')}" placeholder="z. B. Clubheim / Gaststätte..." />
+        <label class="field-label" for="opp-info-venue">Spielstätte / Lokal</label>
+        <input type="text" id="opp-info-venue" value="${esc(current.venue || '')}" placeholder="z. B. Casa Portugal (Freitag)..." />
       </div>
       <div>
-        <label class="field-label" for="opp-info-address">Adresse (für Google Maps)</label>
+        <label class="field-label" for="opp-info-maps">Google-Maps-Link (optional)</label>
+        <input type="url" id="opp-info-maps" value="${esc(current.mapsUrl || '')}" placeholder="https://maps.google.com/?q=..." />
+      </div>
+      <div>
+        <label class="field-label" for="opp-info-address">Zusatz-Adresse (optional)</label>
         <input type="text" id="opp-info-address" value="${esc(current.address || '')}" placeholder="Straße Nr., PLZ Ort" />
       </div>
       <div>
-        <label class="field-label" for="opp-info-captains">Kapitän(e) / Kontakt</label>
-        <input type="text" id="opp-info-captains" value="${esc(current.captains || '')}" placeholder="Name(n) oder Telefonnummer..." />
+        <label class="field-label" for="opp-info-captains">Ansprechpartner / Kapitän(e)</label>
+        <input type="text" id="opp-info-captains" value="${esc(current.captains || '')}" placeholder="Kapitän / Co-Kapitän..." />
       </div>
       <div>
         <label class="field-label" for="opp-info-url">HHEDL / Liga-Link (optional)</label>
-        <input type="url" id="opp-info-url" value="${esc(current.hhedlUrl || '')}" placeholder="https://..." />
+        <input type="url" id="opp-info-url" value="${esc(current.hhedlUrl || '')}" placeholder="https://www.hhedl.de/team_stats.php?..." />
       </div>
       <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
         <button type="button" class="btn btn-ghost" onclick="closeModal()">Abbrechen</button>
@@ -2866,6 +2875,7 @@ function saveOpponentInfoModal(opponentName, isHome = false) {
   if (!isCurrentUserAdmin()) return;
   const info = {
     venue: (document.getElementById('opp-info-venue')?.value || '').trim(),
+    mapsUrl: (document.getElementById('opp-info-maps')?.value || '').trim(),
     address: (document.getElementById('opp-info-address')?.value || '').trim(),
     captains: (document.getElementById('opp-info-captains')?.value || '').trim(),
     hhedlUrl: (document.getElementById('opp-info-url')?.value || '').trim()
@@ -3075,7 +3085,7 @@ function renderEventCardHtml(ev, allowExpand = true, prefix = 'ev') {
   const commInputId = `ev-comm-${prefix}-${ev.id}`;
   const pokalOutcome = ev.league === 'pokal' && ev.score ? evaluatePokalOutcome(ev) : null;
   const loc = getMatchLocationInfo(ev);
-  const hasLocInfo = Boolean(loc.venue || loc.address || loc.captains || loc.hhedlUrl);
+  const hasLocInfo = Boolean(loc.venue || loc.address || loc.captains || loc.hhedlUrl || loc.mapsUrl);
   const safeOpp = esc(ev.opponent).replace(/'/g, "\\'");
 
   return `
@@ -3105,15 +3115,15 @@ function renderEventCardHtml(ev, allowExpand = true, prefix = 'ev') {
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
           <div style="min-width:0;">
             ${hasLocInfo ? `
-              <div><strong>📍 ${esc(loc.venue || loc.address)}</strong></div>
-              ${loc.address && loc.venue ? `<div style="color:var(--text-muted); font-size:0.74rem;">${esc(loc.address)}</div>` : ''}
-              ${loc.captains ? `<div style="color:var(--text-muted); font-size:0.74rem; margin-top:2px;">👑 Kapitän: ${esc(loc.captains)}</div>` : ''}
+              <div><strong>📍 ${esc(loc.venue || loc.address || 'Spielstätte')}</strong></div>
+              ${loc.address ? `<div style="color:var(--text-muted); font-size:0.74rem;">${esc(loc.address)}</div>` : ''}
+              ${loc.captains ? `<div style="color:var(--text-muted); font-size:0.74rem; margin-top:2px;">👑 Ansprechpartner: ${esc(loc.captains)}</div>` : ''}
             ` : `
-              <span style="color:var(--text-dim);">📍 Spielort &amp; Infos noch nicht hinterlegt</span>
+              <span style="color:var(--text-dim);">📍 Spielstätte &amp; Infos noch nicht hinterlegt</span>
             `}
           </div>
           <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
-            ${loc.mapsUrl ? `<a href="${loc.mapsUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-green btn-sm" style="min-height:28px; padding:2px 8px; text-decoration:none;">🗺️ Maps</a>` : ''}
+            ${loc.mapsUrl ? `<a href="${esc(loc.mapsUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-green btn-sm" style="min-height:28px; padding:2px 8px; text-decoration:none;">🗺️ Maps</a>` : ''}
             ${loc.hhedlUrl ? `<a href="${esc(loc.hhedlUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-gold btn-sm" style="min-height:28px; padding:2px 8px; text-decoration:none;">🔗 HHEDL</a>` : ''}
             ${admin ? `<button type="button" class="btn btn-ghost btn-sm" style="min-height:28px; padding:2px 8px;" onclick="openOpponentInfoModal('${safeOpp}', ${Boolean(ev.isHome)})">✏️ Ort/Infos</button>` : ''}
           </div>
