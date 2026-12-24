@@ -47,7 +47,7 @@ const firebaseConfig = {
 const DEFAULT_HOME_VENUE = {
   venue: 'Clubheim Am Rosengarten (TSV Sparrieshoop)',
   address: 'Am Rosengarten, 25365 Klein Offenseth-Sparrieshoop',
-  captains: 'Tino Schierstedt',
+  captains: 'Stephan Rollauer (Kapitän) · Marcus Haupthoff (Co-Kapitän)',
   hhedlUrl: ''
 };
 
@@ -93,9 +93,9 @@ const DEFAULT_PLAYERS = [
   makeDefaultPlayer('p-6', 'Marc Eilers'),
   makeDefaultPlayer('p-7', 'Henrik Von Holten'),
   makeDefaultPlayer('p-8', 'Florian Raabe'),
-  makeDefaultPlayer('p-9', 'Marcus Haupthoff'),
-  makeDefaultPlayer('p-10', 'Tino Schierstedt', { nickname: 'Captain / Admin', role: 'Admin', isEdel: true, isAdmin: true, cardTheme: 'gold' }),
-  makeDefaultPlayer('p-11', 'Stephan Rollauer'),
+  makeDefaultPlayer('p-9', 'Marcus Haupthoff', { nickname: 'Co-Kapitän', role: 'Co-Kapitän' }),
+  makeDefaultPlayer('p-10', 'Tino Schierstedt', { nickname: 'Admin', role: 'Admin', isEdel: false, isAdmin: true, cardTheme: 'gold' }),
+  makeDefaultPlayer('p-11', 'Stephan Rollauer', { nickname: 'Kapitän', role: 'Kapitän' }),
   makeDefaultPlayer('p-12', 'Gösta Behrens'),
   makeDefaultPlayer('p-13', 'Malte Jürgensen'),
   makeDefaultPlayer('p-14', 'Dominik Stalter-Cornely'),
