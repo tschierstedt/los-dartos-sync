@@ -20,6 +20,7 @@
    Schritt 14: Speicherschutz gegen veraltete Firestore-Snapshots bei frischen Änderungen
    Schritt 15: TSV-Korrekturfunktion, digitale Münz-/Scheinkasse mit Gegenrechnung
                & eigener Reiter für 15 € Steckgeldpauschale je Gegner
+   Schritt 16: Monat löschen (mit Bestätigung & Kassen-PIN) + Testmonat-Generator
    ============================================================================ */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -4158,7 +4159,7 @@ async function deletePlayerFromKader(playerId) {
 }
 
 /* ============================================================================
-   TAB 5: KASSE (GETRÄNKE + TRINKGELD + ANSCHREIBEN + GÄSTE + TSV/TEAM + GELdkASSE + STECKGElD)
+   TAB 5: KASSE (GETRÄNKE + TRINKGELD + ANSCHREIBEN + GÄSTE + TSV/TEAM + GELDKASSE + STECKGELD + TESTMONAT + LÖSCHEN)
    ============================================================================ */
 function calcKasseDrinksOnly(att) {
   let sum = 0;
@@ -4478,6 +4479,183 @@ function resetTsvAdjustment(ym, drinkId, drinkName) {
   closeModal();
   renderKasse();
   showToast(`${drinkName} auf Automatik zurückgesetzt`);
+}
+
+/* --- Testmonat erstellen & Monat löschen (mit Bestätigung + Kassen-PIN) --- */
+function openCreateTestMonthModal() {
+  const currentYm = ui.kasseReportMonth || (appState.kasse.date || offsetISO(0)).slice(0, 7);
+  const suggestedTestYm = currentYm === '2099-12' ? '2099-11' : '2099-12';
+
+  openModal(`
+    <h3 style="margin:0 0 6px;">🧪 Testmonat erstellen</h3>
+    <p style="font-size:0.78rem; color:var(--text-muted); margin:0 0 12px;">
+      Legt realistische Test-Kassenabende an (inkl. 24er-Bierkisten, Restflaschen, weiteren Getränken &amp; Trinkgeld), damit du TSV-Abrechnung, Team-Kasse und Löschen testen kannst.
+    </p>
+    <div style="display:grid; gap:10px;">
+      <div>
+        <label class="field-label" for="test-month-ym">Ziel-Monat (JJJJ-MM)</label>
+        <input type="month" id="test-month-ym" value="${esc(suggestedTestYm)}" />
+      </div>
+      <div>
+        <label class="field-label" for="test-month-evenings">Anzahl Test-Abende im Monat</label>
+        <select id="test-month-evenings">
+          <option value="2">2 Abende (z. B. 1x Ligaspiel + 1x Training)</option>
+          <option value="3" selected>3 Abende (2x Ligaspiel + 1x Training)</option>
+          <option value="4">4 Abende (volle Monats-Simulation)</option>
+        </select>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+        <button type="button" class="btn btn-ghost" onclick="closeModal()">Abbrechen</button>
+        <button type="button" class="btn btn-green" onclick="confirmCreateTestMonth()">Testmonat anlegen</button>
+      </div>
+    </div>
+  `);
+}
+
+function confirmCreateTestMonth() {
+  const ym = (document.getElementById('test-month-ym')?.value || '').trim();
+  if (!/^\d{4}-\d{2}$/.test(ym)) {
+    showToast('Bitte einen gültigen Monat wählen');
+    return;
+  }
+
+  const count = Math.max(1, Math.min(6, parseInt(document.getElementById('test-month-evenings')?.value || '3', 10) || 3));
+  const drinks = appState.kasse.drinks || DEFAULT_DRINKS;
+  const pickDrink = (id) => drinks.find(d => d.id === id) || drinks[0];
+
+  const dKromb = pickDrink('d-krombacher')?.id || drinks[0]?.id;
+  const dAstra = pickDrink('d-astra-urtyp')?.id || drinks[0]?.id;
+  const dWeizen = pickDrink('d-weizen')?.id || drinks[0]?.id;
+  const dColaKorn = pickDrink('d-colakorn')?.id || drinks[0]?.id;
+  const dSoft = pickDrink('d-softdrinks')?.id || drinks[0]?.id;
+
+  const samplePlayers = (appState.players || []).slice(0, 6);
+  const createdEntries = [];
+
+  for (let i = 0; i < count; i++) {
+    const dayNum = String(Math.min(28, 3 + i * 7)).padStart(2, '0');
+    const dateStr = `${ym}-${dayNum}`;
+    const occasion = i === 1 ? 'Training' : 'Ligaspiel';
+    const guestTeam = GUEST_TEAMS_3A[i % GUEST_TEAMS_3A.length];
+
+    const attendees = samplePlayers.map((p, idx) => {
+      const dr = {};
+      if (dKromb) dr[dKromb] = 4 + (i * 2) + (idx % 3);
+      if (dAstra && idx % 2 === 0) dr[dAstra] = 3 + i;
+      if (dWeizen && idx === 1) dr[dWeizen] = 2;
+      if (dColaKorn && idx === 2) dr[dColaKorn] = 2;
+      if (dSoft && idx === 3) dr[dSoft] = 2;
+
+      return {
+        id: `test-${ym}-${i}-${p.id}`,
+        name: p.name,
+        isGuest: false,
+        teamName: 'Los Dartos',
+        drinks: dr,
+        tip: (idx % 2 === 0) ? 1.50 : 0.50,
+        tabbed: false,
+        paid: true
+      };
+    });
+
+    createdEntries.push({
+      date: dateStr,
+      type: occasion,
+      guestTeam,
+      attendees
+    });
+  }
+
+  appState.kasse.history = [
+    ...createdEntries.reverse(),
+    ...(appState.kasse.history || [])
+  ];
+  ui.kasseReportMonth = ym;
+  persistState();
+  closeModal();
+  renderKasse();
+  showToast(`Testmonat ${fmtMonthLabel(ym)} (${count} Abende) erstellt 🧪`);
+}
+
+function openDeleteKasseMonthModal(ym) {
+  const targetYm = ym || ui.kasseReportMonth || (appState.kasse.date || offsetISO(0)).slice(0, 7);
+  const label = fmtMonthLabel(targetYm);
+  const historyCount = (appState.kasse.history || []).filter(d => String(d.date || '').startsWith(targetYm)).length;
+  const liveInMonth = (appState.kasse.attendees || []).length > 0 && String(appState.kasse.date || offsetISO(0)).startsWith(targetYm);
+
+  openModal(`
+    <h3 style="margin:0 0 6px; color:#fca5a5;">🗑️ Monat löschen: ${esc(label)}</h3>
+    <p style="font-size:0.82rem; color:var(--text-muted); margin:0 0 12px;">
+      Es werden <strong>${historyCount}</strong> gespeicherte ${historyCount === 1 ? 'Kassenabend' : 'Kassenabende'} sowie alle manuellen TSV-Korrekturen für <strong>${esc(label)}</strong> dauerhaft gelöscht.
+      ${liveInMonth ? '<br/><span style="color:var(--gold);">Hinweis: Der aktuell offene Abend liegt ebenfalls in diesem Monat.</span>' : ''}
+    </p>
+
+    <div style="display:grid; gap:10px;">
+      ${liveInMonth ? `
+        <label class="drink-row" style="margin:0; cursor:pointer; border-color:var(--gold-border);">
+          <span style="font-size:0.82rem;">Aktuell offenen Abend (${fmtDate(appState.kasse.date)}) ebenfalls leeren</span>
+          <input type="checkbox" id="del-month-include-live" style="width:18px; height:18px; accent-color:var(--gold);" />
+        </label>
+      ` : ''}
+
+      <label class="drink-row" style="margin:0; cursor:pointer; border-color:var(--red);">
+        <span style="font-size:0.82rem;"><strong>Ja, ich will ${esc(label)} wirklich unwiderruflich löschen</strong></span>
+        <input type="checkbox" id="del-month-confirm-check" style="width:18px; height:18px; accent-color:#ef4444;" />
+      </label>
+
+      <div>
+        <label class="field-label" for="del-month-pin">Kassen-PIN zur Bestätigung</label>
+        <input type="password" id="del-month-pin" inputmode="numeric" placeholder="Kassen-PIN eingeben..." style="text-align:center; font-size:1.2rem; letter-spacing:0.2em;" onkeydown="if(event.key==='Enter') confirmDeleteKasseMonth('${esc(targetYm)}')" />
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+        <button type="button" class="btn btn-ghost" onclick="closeModal()">Abbrechen</button>
+        <button type="button" class="btn btn-red-solid" onclick="confirmDeleteKasseMonth('${esc(targetYm)}')">Dauerhaft löschen</button>
+      </div>
+    </div>
+  `);
+
+  setTimeout(() => {
+    document.getElementById('del-month-pin')?.focus();
+  }, 60);
+}
+
+function confirmDeleteKasseMonth(ym) {
+  const checked = Boolean(document.getElementById('del-month-confirm-check')?.checked);
+  const enteredPin = (document.getElementById('del-month-pin')?.value || '').trim();
+  const includeLive = Boolean(document.getElementById('del-month-include-live')?.checked);
+
+  if (!checked) {
+    showToast('Bitte zuerst das Bestätigungs-Häkchen setzen!');
+    return;
+  }
+  if (enteredPin !== String(appState.kasse.pin || '1896')) {
+    showToast('Falsche Kassen-PIN!');
+    const inp = document.getElementById('del-month-pin');
+    if (inp) {
+      inp.value = '';
+      inp.focus();
+    }
+    return;
+  }
+
+  appState.kasse.history = (appState.kasse.history || []).filter(d => !String(d.date || '').startsWith(ym));
+
+  if (appState.kasse.tsvAdjustments && typeof appState.kasse.tsvAdjustments === 'object') {
+    const prefix = `${ym}::`;
+    Object.keys(appState.kasse.tsvAdjustments).forEach(k => {
+      if (k.startsWith(prefix)) delete appState.kasse.tsvAdjustments[k];
+    });
+  }
+
+  if (includeLive && String(appState.kasse.date || offsetISO(0)).startsWith(ym)) {
+    appState.kasse.attendees = [];
+  }
+
+  persistState();
+  closeModal();
+  renderKasse();
+  showToast(`Monat ${fmtMonthLabel(ym)} wurde gelöscht 🗑️`);
 }
 
 function buildMonthlyDrinkSummary(ym) {
@@ -5048,6 +5226,8 @@ function renderKasse() {
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button type="button" class="btn btn-green btn-sm" onclick="copyKasseMonthlyList()">📋 Liste kopieren</button>
             <button type="button" class="btn btn-gold btn-sm" onclick="window.print()">🖨️ Drucken / PDF</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="openCreateTestMonthModal()">🧪 Testmonat</button>
+            <button type="button" class="btn btn-red btn-sm" onclick="openDeleteKasseMonthModal('${esc(ym)}')">🗑️ Monat löschen</button>
           </div>
         </div>
         <div class="segmented cols-3">
@@ -5203,7 +5383,7 @@ function renderKasse() {
             ${diffBadge}
           </div>
           <p style="margin:0 0 10px; font-size:0.78rem; color:var(--text-muted);">
-            Zähle Münzen und Scheine aus der Kasse[cite: 7] ein – unten wird direkt gegen das Soll der Mannschaftskasse gegengerechnet.
+            Zähle Münzen und Scheine aus der Kasse ein – unten wird direkt gegen das Soll der Mannschaftskasse gegengerechnet.
           </p>
 
           <div class="grid-2" style="margin-bottom:10px;">
@@ -5690,6 +5870,8 @@ Object.assign(window, turnierModule, {
   openAddPlayerModal, confirmAddKaderPlayer, deletePlayerFromKader,
   unlockKasse, lockKasse, setKasseSubTab, setKasseReportMonth, setKasseReportMode, copyKasseMonthlyList,
   openTsvAdjustModal, saveTsvAdjustment, resetTsvAdjustment,
+  openCreateTestMonthModal, confirmCreateTestMonth,
+  openDeleteKasseMonthModal, confirmDeleteKasseMonth,
   stepCashBoxDenom, setCashBoxDenomExact, resetCashBoxCounts,
   toggleSteckgeldTeam, addCustomSteckgeldTeam, removeSteckgeldTeam,
   updateKasseDate, updateKasseType, updateKasseGuestTeam, setGuestPayMode,
