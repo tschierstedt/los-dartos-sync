@@ -1,0 +1,78 @@
+name: 7-Tage Spiel-Erinnerung (Push)
+
+on:
+  schedule:
+    # Läuft jeden Tag um 09:00 UTC (= 10:00 Uhr Winterzeit / 11:00 Uhr Sommerzeit)
+    - cron: '0 9 * * *'
+  workflow_dispatch: # Erlaubt dir einen manuellen Test-Start im GitHub-Tab "Actions"
+
+jobs:
+  check-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Repo auschecken
+        uses: actions/checkout@v4
+
+      - name: Node.js einrichten
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Spiele in 7 Tagen prüfen und Push senden
+        run: |
+          node -e '
+          const fs = require("fs");
+
+          const PUSH_URL = "https://netlify-2m1i.netlify.app/.netlify/functions/send-push";
+          const APP_URL = "https://tschierstedt.github.io/los-dartos-sync/";
+
+          // Datum in genau 7 Tagen berechnen (YYYY-MM-DD)
+          const targetDate = new Date(Date.now() + 7 * 86400000);
+          const yyyy = targetDate.getUTCFullYear();
+          const mm = String(targetDate.getUTCMonth() + 1).padStart(2, "0");
+          const dd = String(targetDate.getUTCDate()).padStart(2, "0");
+          const targetISO = `${yyyy}-${mm}-${dd}`;
+          const targetDE = `${dd}.${mm}.${yyyy}`;
+
+          console.log("Prüfe Spiele für Datum in 7 Tagen:", targetISO);
+
+          const raw = fs.readFileSync("data.json", "utf8");
+          const data = JSON.parse(raw);
+
+          const allMatches = [
+            ...(data.hhedl?.matches || []).map(m => ({ ...m, league: "HHEDL" })),
+            ...(data.pokal?.matches || []).map(m => ({ ...m, league: "POKAL" })),
+            ...(data.edel?.matches || []).map(m => ({ ...m, league: "EDEL" }))
+          ];
+
+          const matchesIn7Days = allMatches.filter(m =>
+            m &&
+            m.date === targetISO &&
+            !String(m.score || "").trim() &&
+            String(m.opponent || "").trim()
+          );
+
+          if (matchesIn7Days.length === 0) {
+            console.log("Kein Spiel in genau 7 Tagen gefunden. Kein Push gesendet.");
+            process.exit(0);
+          }
+
+          (async () => {
+            for (const m of matchesIn7Days) {
+              const title = `⏰ Spiel in 7 Tagen (${m.league})`;
+              const homeAway = m.isHome ? "Heimspiel gegen" : "Auswärts bei";
+              const message = `${targetDE} (${m.time || "19:30"} Uhr): ${homeAway} ${m.opponent} – bitte jetzt in der App abstimmen!`;
+
+              console.log("Sende Push:", title, "-", message);
+
+              const res = await fetch(PUSH_URL, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ title, message, url: APP_URL })
+              });
+
+              const result = await res.text();
+              console.log("Antwort:", res.status, result);
+            }
+          })();
+          '
