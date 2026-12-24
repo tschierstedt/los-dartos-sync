@@ -1,6 +1,6 @@
 importScripts('https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.sw.js');
 
-const CACHE_NAME = 'los-dartos-v38';
+const CACHE_NAME = 'los-dartos-v39';
 const ASSETS = [
   './',
   './index.html',
