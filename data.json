@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-24T14:03:46.896Z",
+  "updatedAt": "2026-12-24T14:49:03.795Z",
   "source": {
     "hhedlTable": "https://www.hhedl.de/tabellen.php?liga=4",
     "hhedlSchedule": "https://www.hhedl.de/spieltage.php?liga=4&spieltag=1..30",
@@ -8,93 +8,123 @@
   },
   "teams": {
     "Portugal DC": {
-      "venue": "",
+      "venue": "Casa Portugal · HEIMSPIELTAG · Freitag · LOKALAUSHANG (Freitag)",
       "address": "",
-      "captains": "",
+      "captains": "Antonio Costa · Co-Kapitän · Julian Gerardo Sepulveda (Kapitän) · Julian Gerardo Sepulveda (Co-Kapitän)",
+      "mapsUrl": "https://maps.google.com/?q=53.6607695%2C9.7927505",
+      "lokalaushangUrl": "",
       "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=1106"
     },
     "Los Dartos": {
-      "venue": "",
+      "venue": "TSV Sparrieshoop · HEIMSPIELTAG · Montag · LOKALAUSHANG (Montag)",
       "address": "",
-      "captains": "",
+      "captains": "Stephan Rollauer · Co-Kapitän · Marcus Haupthoff (Kapitän) · Marcus Haupthoff (Co-Kapitän)",
+      "mapsUrl": "https://maps.google.com/?q=53.7935211%2C9.6882079",
+      "lokalaushangUrl": "",
       "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=1046"
     },
     "Casa Lions": {
-      "venue": "",
+      "venue": "Casa Portugal · HEIMSPIELTAG · Freitag · LOKALAUSHANG (Freitag)",
       "address": "",
-      "captains": "",
+      "captains": "Tobias Stelter · Co-Kapitän · Danny Mielke (Kapitän) · Danny Mielke (Co-Kapitän)",
+      "mapsUrl": "https://maps.google.com/?q=53.6607695%2C9.7927505",
+      "lokalaushangUrl": "",
       "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=1173"
     },
     "Rising Fights": {
-      "venue": "",
+      "venue": "FSC Vereinsheim · HEIMSPIELTAG · Donnerstag · LOKALAUSHANG (Donnerstag)",
       "address": "",
-      "captains": "",
+      "captains": "Daniel Klitz · Co-Kapitän · Janik Goluch (Kapitän) · Janik Goluch (Co-Kapitän)",
+      "mapsUrl": "https://maps.google.com/?q=53.83267%2C9.93437",
+      "lokalaushangUrl": "",
       "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=977"
     },
     "Burning Darts": {
-      "venue": "",
+      "venue": "Bine's · HEIMSPIELTAG · Montag · LOKALAUSHANG (Montag)",
       "address": "",
-      "captains": "",
+      "captains": "Jens Tostensen · Co-Kapitän · Jaqueline Blunk (Kapitän) · Jaqueline Blunk (Co-Kapitän)",
+      "mapsUrl": "https://maps.google.com/?q=53.8374657%2C9.9647173",
+      "lokalaushangUrl": "",
       "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=758"
     },
     "Vikings": {
-      "venue": "",
+      "venue": "Toni's Dartlounge · HEIMSPIELTAG · Mittwoch · LOKALAUSHANG (Mittwoch)",
       "address": "",
-      "captains": "",
+      "captains": "Paul Viellieber · Co-Kapitän · Stephan Bongard (Kapitän) · Stephan Bongard (Co-Kapitän)",
+      "mapsUrl": "https://maps.google.com/?q=53.7936861%2C9.98334",
+      "lokalaushangUrl": "",
       "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=935"
     },
     "Die Unvergesslichen": {
-      "venue": "",
+      "venue": "Casa Portugal · HEIMSPIELTAG · Mittwoch · LOKALAUSHANG (Mittwoch)",
       "address": "",
-      "captains": "",
+      "captains": "Ralf Gedai · Co-Kapitän · Michael Schubert (Kapitän) · Michael Schubert (Co-Kapitän)",
+      "mapsUrl": "https://maps.google.com/?q=53.6607695%2C9.7927505",
+      "lokalaushangUrl": "",
       "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=982"
     },
     "Havanna's": {
-      "venue": "",
+      "venue": "86 · HEIMSPIELTAG · Donnerstag · LOKALAUSHANG (Donnerstag)",
       "address": "",
-      "captains": "",
+      "captains": "Dieter Hüneburg · Co-Kapitän · Michael Köncke (Kapitän) · Michael Köncke (Co-Kapitän)",
+      "mapsUrl": "https://maps.google.com/?q=53.7295133%2C9.8977214",
+      "lokalaushangUrl": "",
       "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=1137"
     },
     "Projekt Chaos": {
-      "venue": "",
+      "venue": "Kiek In · HEIMSPIELTAG · Montag · LOKALAUSHANG (Montag)",
       "address": "",
-      "captains": "",
+      "captains": "Mirco Holm · Co-Kapitän · Sascha Holm (Kapitän) · Sascha Holm (Co-Kapitän)",
+      "mapsUrl": "https://maps.google.com/?q=53.8384407%2C9.9622835",
+      "lokalaushangUrl": "",
       "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=1284"
     },
     "Uetersener Hafensänger": {
-      "venue": "",
+      "venue": "New Toddy's · HEIMSPIELTAG · Mittwoch · LOKALAUSHANG (Mittwoch)",
       "address": "",
-      "captains": "",
+      "captains": "Marek Steuck · Co-Kapitän · Thomas Mathé (Kapitän) · Thomas Mathé (Co-Kapitän)",
+      "mapsUrl": "https://maps.google.com/?q=53.6903106%2C9.6608001",
+      "lokalaushangUrl": "",
       "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=1245"
     },
     "Die Dart Deppen": {
-      "venue": "",
+      "venue": "Cocktail Lounge · HEIMSPIELTAG · Freitag · LOKALAUSHANG (Freitag)",
       "address": "",
-      "captains": "",
+      "captains": "Ulfert Krüger · Co-Kapitän · Roland Ulack (Kapitän) · Roland Ulack (Co-Kapitän)",
+      "mapsUrl": "https://maps.google.com/?q=53.789628%2C9.772512",
+      "lokalaushangUrl": "",
       "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=255"
     },
     "Uetersener Jungs": {
-      "venue": "",
+      "venue": "New Toddy's · HEIMSPIELTAG · Donnerstag · LOKALAUSHANG (Donnerstag)",
       "address": "",
-      "captains": "",
+      "captains": "Mario Witzke · Co-Kapitän · Manuel Steuck (Kapitän) · Manuel Steuck (Co-Kapitän)",
+      "mapsUrl": "https://maps.google.com/?q=53.6903106%2C9.6608001",
+      "lokalaushangUrl": "",
       "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=622"
     },
     "Die Giftzwerge": {
-      "venue": "",
+      "venue": "Der Treff · HEIMSPIELTAG · Mittwoch · LOKALAUSHANG (Mittwoch)",
       "address": "",
-      "captains": "",
+      "captains": "Michael Zentner · Co-Kapitän · Claudia Höfs (Kapitän) · Claudia Höfs (Co-Kapitän)",
+      "mapsUrl": "https://maps.google.com/?q=53.7860958%2C9.7795212",
+      "lokalaushangUrl": "",
       "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=1080"
     },
     "Dart Fighter": {
-      "venue": "",
+      "venue": "Gambrinus · HEIMSPIELTAG · Mittwoch · LOKALAUSHANG (Mittwoch)",
       "address": "",
-      "captains": "",
+      "captains": "Andreas Balzer · Co-Kapitän · Stefan Roschild (Kapitän) · Stefan Roschild (Co-Kapitän)",
+      "mapsUrl": "https://maps.google.com/?q=53.7013407%2C9.7038463",
+      "lokalaushangUrl": "",
       "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=1187"
     },
     "Nicole's Dragons": {
-      "venue": "",
+      "venue": "Nicole · HEIMSPIELTAG · Dienstag · LOKALAUSHANG (Dienstag)",
       "address": "",
-      "captains": "",
+      "captains": "Birgit Valencak · Co-Kapitän · Tino Wilken (Kapitän) · Tino Wilken (Co-Kapitän)",
+      "mapsUrl": "https://maps.google.com/?q=53.661931%2C9.7352711",
+      "lokalaushangUrl": "",
       "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=1274"
     }
   },
