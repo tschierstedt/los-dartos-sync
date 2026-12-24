@@ -393,7 +393,7 @@ function createDefaultState() {
       pinboard: true,
       votes: true,
       reminderEnabled: true,
-      reminderDays: 3,
+      reminderDays: 7,
       lastReminderDate: ''
     }
   };
@@ -1314,7 +1314,7 @@ function getOpenReminderEvents() {
   if (!cfg.enabled || !cfg.reminderEnabled || !ui.currentUser) return [];
   const me = getCurrentPlayerObj();
   const today = offsetISO(0);
-  const limitDate = offsetISO(Number(cfg.reminderDays || 3));
+  const limitDate = offsetISO(Number(cfg.reminderDays || 7));
 
   return appState.events.filter(ev => {
     if (!ev.date || ev.date < today || ev.date > limitDate) return false;
@@ -1329,7 +1329,7 @@ function getOpenReminderAppointments() {
   const cfg = appState.notifConfig || {};
   if (!cfg.enabled || cfg.appointments === false || !ui.currentUser) return [];
   const today = offsetISO(0);
-  const limitDate = offsetISO(Number(cfg.reminderDays || 3));
+  const limitDate = offsetISO(Number(cfg.reminderDays || 7));
 
   return (appState.appointments || []).filter(apt => {
     if (!apt.date || apt.date < today || apt.date > limitDate) return false;
@@ -2664,7 +2664,16 @@ function addPinboardPost() {
   inp.value = '';
   persistState();
   renderHome();
-  showToast('Auf der Pinnwand veröffentlicht!');
+
+  if (appState.notifConfig?.enabled !== false && appState.notifConfig?.pinboard !== false) {
+    triggerAppNotification(
+      '📌 Neue Pinnwand-Nachricht',
+      `${ui.currentUser}: ${text.slice(0, 80)}`,
+      { sendRemotePush: true }
+    );
+  } else {
+    showToast('Auf der Pinnwand veröffentlicht!');
+  }
 }
 
 function deletePinboardPost(id) {
@@ -2877,7 +2886,8 @@ function castVote(eventId, status) {
   const ev = appState.events.find(e => e.id === eventId);
   if (!ev) return;
   if (!ev.votes) ev.votes = {};
-  if (ev.votes[ui.currentUser] === status) {
+  const removed = ev.votes[ui.currentUser] === status;
+  if (removed) {
     delete ev.votes[ui.currentUser];
   } else {
     ev.votes[ui.currentUser] = status;
@@ -2885,6 +2895,14 @@ function castVote(eventId, status) {
   persistState();
   renderActiveView();
   checkVotingReminders();
+
+  if (!removed && appState.notifConfig?.enabled !== false && appState.notifConfig?.votes !== false) {
+    const statusLabel = status === 'yes' ? '✓ Dabei' : (status === 'maybe' ? '? Unsicher' : '✕ Raus');
+    sendRemotePushNotification(
+      '🎯 Spiel-Abstimmung',
+      `${ui.currentUser}: ${statusLabel} für ${fmtDate(ev.date)} vs. ${ev.opponent}`
+    );
+  }
   showToast('Abstimmung gespeichert');
 }
 
@@ -3233,6 +3251,13 @@ function saveEventModal(id, isExisting) {
     if (ev) Object.assign(ev, data);
   } else {
     appState.events.push({ id, ...data, votes: {}, comments: [] });
+    if (appState.notifConfig?.enabled !== false && appState.notifConfig?.votes !== false) {
+      triggerAppNotification(
+        `🎯 Neues Spiel (${leagueVal.toUpperCase()})`,
+        `${fmtDate(data.date)} vs. ${opp} – bitte abstimmen!`,
+        { sendRemotePush: true }
+      );
+    }
   }
   persistState();
   closeModal();
