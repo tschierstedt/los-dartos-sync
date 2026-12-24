@@ -94,82 +94,65 @@ async function scrapeHHEDLTeams(page, teamLinks = [], existingTeams = {}) {
 
       const info = await page.evaluate(() => {
         const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-        const ignoreValues = new Set(['öffnen', 'öffnet', 'details', 'info', 'mehr', 'ansicht', '-']);
-
         const isMapsHref = (href) => {
           if (!href) return false;
           return /maps\.google\.|google\.com\/maps|goo\.gl\/maps|maps\.app\.goo\.gl/i.test(href);
         };
+        const isNoise = (l) => {
+          const low = l.toLowerCase();
+          return !low ||
+            ['öffnen', 'öffnet', 'details', 'info', 'mehr', 'ansicht', '-', 'ansprechpartner', 'spielbetrieb & dokumente'].includes(low);
+        };
 
-        const boxes = Array.from(document.querySelectorAll('div, section, article, li, td'));
-        const leafBoxes = boxes.filter(el => {
-          const txt = clean(el.innerText);
-          if (!txt || txt.length > 220) return false;
-          const childMatchCount = Array.from(el.children).filter(ch => clean(ch.innerText).length > 0).length;
-          return childMatchCount >= 1 && childMatchCount <= 4;
-        });
-
-        let captain = '';
-        let coCaptain = '';
-        let homeVenue = '';
-        let homeDay = '';
-        let mapsUrl = '';
-        let lokalaushangUrl = '';
-
-        for (const box of leafBoxes) {
-          const lines = (box.innerText || '')
-            .split('\n')
-            .map(l => clean(l))
-            .filter(l => l && !ignoreValues.has(l.toLowerCase()));
-
-          if (lines.length < 2) continue;
-          const label = lines[0].toLowerCase();
-          const val = lines.slice(1).join(' · ');
-
-          if (/^kapitän$/i.test(label) && !captain) {
-            captain = val;
-          } else if (/^(co-kapitän|cokapitän|stellv\.?\s*kapitän)$/i.test(label) && !coCaptain) {
-            coCaptain = val;
-          } else if (/^heimspiele?$/i.test(label) && !homeVenue) {
-            homeVenue = val;
-            const anchors = Array.from(box.querySelectorAll('a[href]'));
-            const mapAnchor = anchors.find(a => isMapsHref(a.href));
-            if (mapAnchor) {
-              mapsUrl = mapAnchor.href;
-            } else if (anchors[0] && anchors[0].href && !anchors[0].href.startsWith('javascript:')) {
-              mapsUrl = anchors[0].href;
-            }
-          } else if (/^heimspieltag$/i.test(label) && !homeDay) {
-            homeDay = val;
-          } else if (/lokalaushang/i.test(label) && !lokalaushangUrl) {
-            const a = box.querySelector('a[href]');
-            if (a && a.href && !a.href.startsWith('javascript:')) {
-              lokalaushangUrl = a.href;
+        // Findet zur Label-Zeile (z. B. "Kapitän" oder "HEIMSPIELE") den kompaktesten Container
+        const getCardValueAfterLabel = (labelRegex) => {
+          const allEls = Array.from(document.querySelectorAll('div, section, article, li, td, th, span, p, a, button'));
+          for (const el of allEls) {
+            const ownLines = (el.innerText || '')
+              .split('\n')
+              .map(clean)
+              .filter(l => !isNoise(l));
+            if (ownLines.length >= 2 && ownLines.length <= 5 && labelRegex.test(ownLines[0])) {
+              const rest = ownLines.slice(1).filter(l => !labelRegex.test(l));
+              if (rest.length > 0) {
+                return { text: rest.join(' · '), container: el };
+              }
             }
           }
-        }
+          return { text: '', container: null };
+        };
 
-        // Sicherheitshalber nach jedem Google-Maps-Link auf der Seite suchen, falls noch leer
+        const capHit = getCardValueAfterLabel(/^kapitän$/i);
+        const coCapHit = getCardValueAfterLabel(/^(co-kapitän|cokapitän|stellv\.?\s*kapitän)$/i);
+        const venueHit = getCardValueAfterLabel(/^heimspiele?$/i);
+        const dayHit = getCardValueAfterLabel(/^heimspieltag$/i);
+
+        let mapsUrl = '';
+        if (venueHit.container) {
+          const mapLink = venueHit.container.querySelector('a[href]');
+          if (mapLink && mapLink.href && !mapLink.href.startsWith('javascript:')) {
+            mapsUrl = mapLink.href;
+          }
+        }
         if (!mapsUrl) {
-          const anyMapLink = Array.from(document.querySelectorAll('a[href]')).find(a => isMapsHref(a.href));
-          if (anyMapLink) mapsUrl = anyMapLink.href;
+          const anyMap = Array.from(document.querySelectorAll('a[href]')).find(a => isMapsHref(a.href));
+          if (anyMap) mapsUrl = anyMap.href;
         }
 
         const captainParts = [
-          captain ? `${captain} (Kapitän)` : '',
-          coCaptain ? `${coCaptain} (Co-Kapitän)` : ''
+          capHit.text ? `${capHit.text} (Kapitän)` : '',
+          coCapHit.text ? `${coCapHit.text} (Co-Kapitän)` : ''
         ].filter(Boolean);
 
-        const venueFull = homeVenue
-          ? (homeDay ? `${homeVenue} (${homeDay})` : homeVenue)
+        const venueFull = venueHit.text
+          ? (dayHit.text ? `${venueHit.text} (${dayHit.text})` : venueHit.text)
           : '';
 
         return {
           venue: venueFull,
           address: '',
           captains: captainParts.join(' · '),
-          mapsUrl,
-          lokalaushangUrl
+          mapsUrl
         };
       });
 
@@ -179,7 +162,6 @@ async function scrapeHHEDLTeams(page, teamLinks = [], existingTeams = {}) {
         address: info.address || prev.address || '',
         captains: info.captains || prev.captains || '',
         mapsUrl: info.mapsUrl || prev.mapsUrl || '',
-        lokalaushangUrl: info.lokalaushangUrl || prev.lokalaushangUrl || '',
         hhedlUrl: item.url
       };
     } catch (err) {
