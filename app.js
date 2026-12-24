@@ -12,6 +12,8 @@
    Schritt 9: Nur 1 nächstes Spiel auf Home + Box "Anstehende Termine"
               inkl. Benachrichtigungen & Mehrfach-/Serien-Generator
    Schritt 10: Gegner- & Spielort-Infos (Spielstätte, Maps-Link, Kapitäne, HHEDL-Link)
+   Schritt 11: Kasse – Trinkgeld-Reiter (ausgenommen von Monatsabrechnung),
+               "Hat angeschrieben" + Erinnerung, Anlass-Auswahl & Gäste einzeln/zusammen
    ============================================================================ */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -126,6 +128,14 @@ const GUEST_TEAMS_3A = [
   'Projekt Chaos', 'Die Unvergesslichen', 'Uetersener Hafensänger',
   'Rising Fights', 'Die Dart Deppen', 'Uetersener Jungs',
   "Nicole's Dragons", 'Die Giftzwerge', 'Dart Fighter'
+];
+
+const KASSE_OCCASION_OPTIONS = [
+  'Ligaspiel',
+  'Training',
+  'EDEL-Spiel',
+  'Pokalspiel',
+  'Vereinsabend'
 ];
 
 /* ============================================================================
@@ -384,7 +394,7 @@ function getAboutPhotoSrc(entry) {
 
 function createDefaultState() {
   return {
-    schemaVersion: 16,
+    schemaVersion: 17,
     cleanedPlaceholdersV1: true,
     homeCardOrder: ['games', 'appointments', 'pinboard', 'about'],
     homeVenue: { ...DEFAULT_HOME_VENUE },
@@ -419,6 +429,7 @@ function createDefaultState() {
       date: offsetISO(0),
       type: 'Ligaspiel',
       guestTeam: 'Casa Lions',
+      guestPayMode: 'separate',
       addedKrombacherAfV1: true,
       drinks: JSON.parse(JSON.stringify(DEFAULT_DRINKS)),
       attendees: [],
@@ -529,6 +540,8 @@ function ensureStateIntegrity(st) {
   if (!Array.isArray(st.tableEdel)) st.tableEdel = [];
   if (!Array.isArray(st.tourneyHistory)) st.tourneyHistory = [];
   if (!st.kasse) st.kasse = def.kasse;
+  if (!st.kasse.type) st.kasse.type = 'Ligaspiel';
+  if (!st.kasse.guestPayMode) st.kasse.guestPayMode = 'separate';
   if (!Array.isArray(st.kasse.drinks) || !st.kasse.drinks.length) st.kasse.drinks = def.kasse.drinks;
 
   if (!st.kasse.addedKrombacherAfV1) {
@@ -553,6 +566,12 @@ function ensureStateIntegrity(st) {
   });
 
   if (!Array.isArray(st.kasse.attendees)) st.kasse.attendees = [];
+  st.kasse.attendees.forEach(a => {
+    a.tip = Math.max(0, Number(a.tip || 0));
+    a.tabbed = Boolean(a.tabbed);
+    a.paid = Boolean(a.paid);
+  });
+
   if (!Array.isArray(st.kasse.history)) st.kasse.history = [];
   if (!st.syncConfig) st.syncConfig = def.syncConfig;
   if (!st.syncConfig.url) st.syncConfig.url = DEFAULT_SYNC_URL;
@@ -600,6 +619,7 @@ const ui = {
   kasseUnlocked: false,
   kasseSubTab: 'buchen',
   kasseReportMonth: offsetISO(0).slice(0, 7),
+  kasseModalTab: 'drinks',
   isSyncingExternal: false,
   pushReady: false,
   pushSupported: true,
@@ -3911,15 +3931,151 @@ async function deletePlayerFromKader(playerId) {
 }
 
 /* ============================================================================
-   TAB 5: KASSE (GETRÄNKEBUCHUNG + GETRÄNKE-MONATSABRECHNUNG MIT 24ER-KISTEN)
+   TAB 5: KASSE (GETRÄNKEBUCHUNG + TRINKGELD + ANSCHREIBEN + GÄSTE + MONAT)
    ============================================================================ */
-function calcKasseAttendeeTotal(att) {
+function calcKasseDrinksOnly(att) {
   let sum = 0;
-  for (const [dId, qty] of Object.entries(att.drinks || {})) {
+  for (const [dId, qty] of Object.entries(att?.drinks || {})) {
     const d = appState.kasse.drinks.find(x => x.id === dId);
     if (d && qty > 0) sum += d.price * qty;
   }
   return sum;
+}
+
+function calcKasseAttendeeTotal(att) {
+  const drinksSum = calcKasseDrinksOnly(att);
+  const tipSum = Math.max(0, Number(att?.tip || 0));
+  return drinksSum + tipSum;
+}
+
+function getGuestPayMode() {
+  return appState.kasse?.guestPayMode === 'together' ? 'together' : 'separate';
+}
+
+function setGuestPayMode(mode) {
+  appState.kasse.guestPayMode = mode === 'together' ? 'together' : 'separate';
+  persistState();
+  renderKasse();
+  showToast(mode === 'together' ? 'Gäste zahlen jetzt zusammen' : 'Gäste zahlen jetzt einzeln');
+}
+
+function getKasseDisplayTiles() {
+  const attendees = appState.kasse.attendees || [];
+  if (getGuestPayMode() !== 'together') {
+    return attendees.map(att => ({
+      kind: 'single',
+      att,
+      id: att.id,
+      name: att.name,
+      teamName: att.teamName || (att.isGuest ? appState.kasse.guestTeam : 'Los Dartos'),
+      isGuest: Boolean(att.isGuest),
+      total: calcKasseAttendeeTotal(att),
+      tip: Math.max(0, Number(att.tip || 0)),
+      paid: Boolean(att.paid),
+      tabbed: Boolean(att.tabbed)
+    }));
+  }
+
+  const tiles = [];
+  const guests = attendees.filter(a => a.isGuest);
+
+  attendees.forEach(att => {
+    if (!att.isGuest) {
+      tiles.push({
+        kind: 'single',
+        att,
+        id: att.id,
+        name: att.name,
+        teamName: att.teamName || 'Los Dartos',
+        isGuest: false,
+        total: calcKasseAttendeeTotal(att),
+        tip: Math.max(0, Number(att.tip || 0)),
+        paid: Boolean(att.paid),
+        tabbed: Boolean(att.tabbed)
+      });
+    }
+  });
+
+  if (guests.length > 0) {
+    const total = guests.reduce((acc, g) => acc + calcKasseAttendeeTotal(g), 0);
+    const tip = guests.reduce((acc, g) => acc + Math.max(0, Number(g.tip || 0)), 0);
+    const allPaid = guests.every(g => Boolean(g.paid));
+    const anyTabbed = guests.some(g => Boolean(g.tabbed));
+    const firstGuest = guests[0];
+
+    tiles.push({
+      kind: 'guest-group',
+      guests,
+      primaryId: firstGuest.id,
+      id: 'guest-group',
+      name: guests.length === 1 ? `${guests[0].name} (Gast)` : `Gäste gesamt (${guests.length})`,
+      teamName: appState.kasse.guestTeam || 'Gäste',
+      isGuest: true,
+      total,
+      tip,
+      paid: allPaid,
+      tabbed: anyTabbed
+    });
+  }
+
+  return tiles;
+}
+
+function toggleAttendeeTabbed(attId, event) {
+  if (event) event.stopPropagation();
+  const att = appState.kasse.attendees.find(a => a.id === attId);
+  if (!att) return;
+  att.tabbed = !att.tabbed;
+  if (att.tabbed) att.paid = false;
+  persistState();
+  renderKasse();
+  showToast(att.tabbed ? `${att.name} als angeschrieben markiert 📝` : `Angeschrieben bei ${att.name} entfernt`);
+}
+
+function toggleGuestGroupTabbed(event) {
+  if (event) event.stopPropagation();
+  const guests = appState.kasse.attendees.filter(a => a.isGuest);
+  if (!guests.length) return;
+  const nextState = !guests.some(g => Boolean(g.tabbed));
+  guests.forEach(g => {
+    g.tabbed = nextState;
+    if (nextState) g.paid = false;
+  });
+  persistState();
+  renderKasse();
+  showToast(nextState ? 'Gäste als angeschrieben markiert 📝' : 'Angeschrieben bei Gästen entfernt');
+}
+
+function toggleGuestGroupPaid() {
+  const guests = appState.kasse.attendees.filter(a => a.isGuest);
+  if (!guests.length) return;
+  const nextPaid = !guests.every(g => Boolean(g.paid));
+  guests.forEach(g => {
+    g.paid = nextPaid;
+    if (nextPaid) g.tabbed = false;
+  });
+  persistState();
+  openGuestGroupModal();
+  renderKasse();
+}
+
+function remindOpenKassePayers() {
+  const openItems = getKasseDisplayTiles().filter(t => !t.paid && t.total > 0);
+  if (openItems.length === 0) {
+    showToast('Alles offen abgerechnet – niemand mehr offen! 🎉');
+    return;
+  }
+
+  const names = openItems.map(t => `${t.name} (${formatEuro(t.total)}${t.tabbed ? ', angeschrieben' : ''})`);
+  const summary = names.slice(0, 4).join(' · ') + (names.length > 4 ? ` (+${names.length - 4})` : '');
+  const dateLabel = fmtDate(appState.kasse.date || offsetISO(0));
+  const typeLabel = appState.kasse.type || 'Kassenabend';
+
+  triggerAppNotification(
+    `⏰ Kassen-Erinnerung (${typeLabel} · ${dateLabel})`,
+    `Offen bei: ${summary}`,
+    { sendRemotePush: true }
+  );
 }
 
 function buildMonthlyDrinkSummary(ym) {
@@ -3950,6 +4106,7 @@ function buildMonthlyDrinkSummary(ym) {
   let totalRevenue = 0;
   let totalItems = 0;
 
+  // Hinweis: Trinkgeld (att.tip) wird bewusst NICHT in die Monatsabrechnung eingerechnet.
   monthDays.forEach(day => {
     let dayHasDrinks = false;
     (day.attendees || []).forEach(att => {
@@ -4097,6 +4254,11 @@ function updateKasseDate(val) {
   persistState();
 }
 
+function updateKasseType(val) {
+  appState.kasse.type = val || 'Ligaspiel';
+  persistState();
+}
+
 function updateKasseGuestTeam(val) {
   appState.kasse.guestTeam = val;
   persistState();
@@ -4107,7 +4269,7 @@ function toggleKasseAttendee(name, isGuest = false, guestTeamName = '') {
   if (idx >= 0) {
     const tot = calcKasseAttendeeTotal(appState.kasse.attendees[idx]);
     if (tot > 0) {
-      showToast('Spieler hat bereits Getränke gebucht!');
+      showToast('Spieler hat bereits Getränke oder Trinkgeld gebucht!');
       return;
     }
     appState.kasse.attendees.splice(idx, 1);
@@ -4118,6 +4280,8 @@ function toggleKasseAttendee(name, isGuest = false, guestTeamName = '') {
       isGuest,
       teamName: isGuest ? (guestTeamName || appState.kasse.guestTeam) : 'Los Dartos',
       drinks: {},
+      tip: 0,
+      tabbed: false,
       paid: false
     });
   }
@@ -4212,13 +4376,23 @@ function renderKasse() {
   `;
 
   if (ui.kasseSubTab === 'buchen') {
+    const displayTiles = getKasseDisplayTiles();
+    const guestPayMode = getGuestPayMode();
+    const hasAnyGuests = appState.kasse.attendees.some(a => a.isGuest);
+
     let totalSum = 0;
     let paidSum = 0;
-    appState.kasse.attendees.forEach(a => {
-      const s = calcKasseAttendeeTotal(a);
-      totalSum += s;
-      if (a.paid) paidSum += s;
+    let openCount = 0;
+    displayTiles.forEach(t => {
+      totalSum += t.total;
+      if (t.paid) paidSum += t.total;
+      else if (t.total > 0) openCount++;
     });
+
+    const occasionOptions = Array.from(new Set([
+      ...(appState.kasse.type ? [appState.kasse.type] : []),
+      ...KASSE_OCCASION_OPTIONS
+    ]));
 
     let bodyHtml = `
       <div class="card">
@@ -4228,11 +4402,18 @@ function renderKasse() {
             <input type="date" value="${esc(appState.kasse.date || offsetISO(0))}" onchange="updateKasseDate(this.value)" />
           </div>
           <div>
-            <label class="field-label">Gastmannschaft</label>
-            <select onchange="updateKasseGuestTeam(this.value)">
-              ${GUEST_TEAMS_3A.map(gt => `<option value="${esc(gt)}" ${appState.kasse.guestTeam === gt ? 'selected' : ''}>${esc(gt)}</option>`).join('')}
+            <label class="field-label">Anlass / Spielart</label>
+            <select onchange="updateKasseType(this.value)">
+              ${occasionOptions.map(opt => `<option value="${esc(opt)}" ${appState.kasse.type === opt ? 'selected' : ''}>${esc(opt)}</option>`).join('')}
             </select>
           </div>
+        </div>
+
+        <div style="margin-bottom:10px;">
+          <label class="field-label">Gastmannschaft</label>
+          <select onchange="updateKasseGuestTeam(this.value)">
+            ${GUEST_TEAMS_3A.map(gt => `<option value="${esc(gt)}" ${appState.kasse.guestTeam === gt ? 'selected' : ''}>${esc(gt)}</option>`).join('')}
+          </select>
         </div>
 
         <label class="field-label">Los Dartos Spieler an-/abwählen</label>
@@ -4244,19 +4425,29 @@ function renderKasse() {
         </div>
 
         <label class="field-label">Gastspieler hinzufügen</label>
-        <div style="display:flex; gap:6px;">
+        <div style="display:flex; gap:6px; margin-bottom:10px;">
           <input type="text" id="kasse-guest-name" placeholder="Name Gastspieler..." onkeydown="if(event.key==='Enter') addKasseGuestPlayer()" />
           <button type="button" class="btn btn-gold btn-sm" onclick="addKasseGuestPlayer()">+ Gast</button>
+        </div>
+
+        <div class="tourney-box" style="margin:0; padding:8px 10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span style="font-size:0.78rem; font-weight:800; color:var(--text-muted);">👥 Gäste-Abrechnung (${hasAnyGuests ? appState.kasse.attendees.filter(a => a.isGuest).length : 0})</span>
+            <div class="segmented cols-2" style="max-width:240px;">
+              <button type="button" class="seg-btn ${guestPayMode === 'separate' ? 'active' : ''}" style="min-height:30px; padding:4px 8px; font-size:0.75rem;" onclick="setGuestPayMode('separate')">Einzeln</button>
+              <button type="button" class="seg-btn ${guestPayMode === 'together' ? 'active-gold' : ''}" style="min-height:30px; padding:4px 8px; font-size:0.75rem;" onclick="setGuestPayMode('together')">Zusammen</button>
+            </div>
+          </div>
         </div>
       </div>
 
       <div class="card">
         <h2 class="card-title">
-          <span>Spieler-Kacheln (${appState.kasse.attendees.length})</span>
+          <span>Spieler-Kacheln (${displayTiles.length})</span>
           <span class="badge badge-gold">Gesamt: ${formatEuro(totalSum)}</span>
         </h2>
         <p style="font-size:0.75rem; color:var(--text-muted); margin:0 0 10px;">
-          Antippen zum Getränke buchen · Gedrückt halten zum Verschieben
+          Antippen zum Buchen / Trinkgeld · Gedrückt halten zum Verschieben
         </p>
         <div id="kasse-tiles-grid" class="player-grid"></div>
 
@@ -4264,6 +4455,7 @@ function renderKasse() {
           <div style="font-size:0.84rem; font-weight:700; color:var(--text-muted);">
             Offen: <strong style="color:#fca5a5;">${formatEuro(totalSum - paidSum)}</strong> · Bezahlt: <strong style="color:#86efac;">${formatEuro(paidSum)}</strong>
           </div>
+          ${openCount > 0 ? `<button type="button" class="btn btn-gold" onclick="remindOpenKassePayers()">⏰ Erinnerung an offene Zahler (${openCount})</button>` : ''}
           <button type="button" class="btn btn-green" onclick="settleKasseEvening()">✓ Abend komplett abrechnen &amp; speichern</button>
           <button type="button" class="btn btn-red" onclick="clearKasseEvening()">✕ Abend verwerfen</button>
         </div>
@@ -4273,36 +4465,64 @@ function renderKasse() {
     wrap.innerHTML = navHtml + bodyHtml;
 
     const grid = document.getElementById('kasse-tiles-grid');
-    appState.kasse.attendees.forEach((att, idx) => {
-      const tot = calcKasseAttendeeTotal(att);
-      const pObj = !att.isGuest ? appState.players.find(p => p.name === att.name) : null;
+    displayTiles.forEach((tileData, idx) => {
+      const pObj = !tileData.isGuest ? appState.players.find(p => p.name === tileData.name) : null;
       const photoSrc = pObj ? getPlayerPhotoSrc(pObj) : '';
       const tile = document.createElement('button');
       tile.type = 'button';
-      tile.className = `player-tile ${att.isGuest ? 'guest-tile' : 'home-tile'} ${att.paid ? 'paid-tile' : ''}`;
-      tile.dataset.reorderType = 'kasse';
-      tile.dataset.reorderIdx = String(idx);
+      tile.className = `player-tile ${tileData.isGuest ? 'guest-tile' : 'home-tile'} ${tileData.paid ? 'paid-tile' : ''}`;
+      if (tileData.kind === 'single') {
+        tile.dataset.reorderType = 'kasse';
+        tile.dataset.reorderIdx = String(idx);
+      }
       tile.onclick = () => {
         if (tile.dataset.justDragged === '1') return;
-        openKasseBookingModal(att.id);
+        if (tileData.kind === 'guest-group') {
+          openGuestGroupModal();
+        } else {
+          openKasseBookingModal(tileData.id);
+        }
       };
+
+      const statusBadgeHtml = tileData.paid
+        ? '<span class="badge badge-green">Bezahlt</span>'
+        : (tileData.tabbed
+          ? '<span class="badge badge-gold">📝 Angeschrieben</span>'
+          : '<span class="badge badge-red">Offen</span>');
+
+      const tabbedActionHtml = !tileData.paid ? `
+        <button
+          type="button"
+          class="btn btn-sm ${tileData.tabbed ? 'btn-gold' : 'btn-ghost'}"
+          style="min-height:26px; padding:2px 7px; font-size:0.7rem;"
+          onclick="${tileData.kind === 'guest-group' ? 'toggleGuestGroupTabbed(event)' : `toggleAttendeeTabbed('${tileData.id}', event)`}"
+          title="Als angeschrieben markieren"
+        >
+          ${tileData.tabbed ? '📝 Angeschrieben ✓' : '📝 Anschreiben'}
+        </button>
+      ` : '';
 
       tile.innerHTML = `
         <div style="display:flex; align-items:center; gap:8px;">
-          <div class="avatar ${att.isGuest ? 'guest' : 'home'}">
-            ${photoSrc ? `<img src="${photoSrc}" alt="" />` : initials(att.name)}
+          <div class="avatar ${tileData.isGuest ? 'guest' : 'home'}">
+            ${photoSrc ? `<img src="${photoSrc}" alt="" />` : (tileData.kind === 'guest-group' ? '👥' : initials(tileData.name))}
           </div>
           <div style="min-width:0;">
-            <div style="font-weight:800; font-size:0.86rem; word-break:break-word;">${esc(att.name)}</div>
-            <div style="font-size:0.68rem; color:var(--text-muted);">${esc(att.teamName)}</div>
+            <div style="font-weight:800; font-size:0.86rem; word-break:break-word;">${esc(tileData.name)}</div>
+            <div style="font-size:0.68rem; color:var(--text-muted);">
+              ${esc(tileData.teamName)}${tileData.tip > 0 ? ` · +${formatEuro(tileData.tip)} Trinkgeld` : ''}
+            </div>
           </div>
         </div>
-        <div style="display:flex; justify-content:space-between; align-items:center; padding-top:6px; border-top:1px solid var(--border);">
-          <strong style="font-size:0.96rem;">${formatEuro(tot)}</strong>
-          <span class="badge ${att.paid ? 'badge-green' : 'badge-red'}">${att.paid ? 'Bezahlt' : 'Offen'}</span>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; padding-top:6px; border-top:1px solid var(--border); flex-wrap:wrap;">
+          <strong style="font-size:0.96rem;">${formatEuro(tileData.total)}</strong>
+          ${statusBadgeHtml}
         </div>
+        ${tabbedActionHtml ? `<div style="display:flex; justify-content:flex-end;">${tabbedActionHtml}</div>` : ''}
       `;
-      attachLongPressReorder(tile, 'kasse', idx);
+      if (tileData.kind === 'single') {
+        attachLongPressReorder(tile, 'kasse', idx);
+      }
       grid.appendChild(tile);
     });
   } else if (ui.kasseSubTab === 'druck') {
@@ -4492,10 +4712,49 @@ function updateKasseDrinkPrice(drinkId, val) {
   }
 }
 
+function setKasseModalTab(tab, attId) {
+  ui.kasseModalTab = tab === 'tip' ? 'tip' : 'drinks';
+  openKasseBookingModal(attId);
+}
+
+function addKasseTip(attId, delta) {
+  const att = appState.kasse.attendees.find(a => a.id === attId);
+  if (!att) return;
+  const current = Math.max(0, Number(att.tip || 0));
+  const next = Math.max(0, Math.round((current + delta) * 100) / 100);
+  att.tip = next;
+  persistState();
+  openKasseBookingModal(attId);
+  renderKasse();
+}
+
+function setKasseTipExact(attId, rawVal) {
+  const att = appState.kasse.attendees.find(a => a.id === attId);
+  if (!att) return;
+  const parsed = parseFloat(String(rawVal || '0').replace(',', '.'));
+  att.tip = (!isNaN(parsed) && parsed >= 0) ? Math.round(parsed * 100) / 100 : 0;
+  persistState();
+  openKasseBookingModal(attId);
+  renderKasse();
+}
+
+function toggleModalTabbed(attId) {
+  const att = appState.kasse.attendees.find(a => a.id === attId);
+  if (!att) return;
+  att.tabbed = !att.tabbed;
+  if (att.tabbed) att.paid = false;
+  persistState();
+  openKasseBookingModal(attId);
+  renderKasse();
+}
+
 function openKasseBookingModal(attId) {
   const att = appState.kasse.attendees.find(a => a.id === attId);
   if (!att) return;
   const tot = calcKasseAttendeeTotal(att);
+  const drinksSum = calcKasseDrinksOnly(att);
+  const tipSum = Math.max(0, Number(att.tip || 0));
+  const activeTab = ui.kasseModalTab === 'tip' ? 'tip' : 'drinks';
 
   openModal(`
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
@@ -4506,34 +4765,116 @@ function openKasseBookingModal(attId) {
       <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal()">✕</button>
     </div>
 
-    <div class="drink-row" style="margin-bottom:10px;">
+    <div class="drink-row" style="margin-bottom:10px; gap:8px; flex-wrap:wrap;">
       <div>
-        <span style="font-size:0.72rem; color:var(--text-muted); display:block;">SUMME</span>
+        <span style="font-size:0.72rem; color:var(--text-muted); display:block;">GESAMT (GETRÄNKE ${formatEuro(drinksSum)} + TRINKGELD ${formatEuro(tipSum)})</span>
         <strong style="font-size:1.25rem; color:var(--gold);">${formatEuro(tot)}</strong>
       </div>
-      <button type="button" class="btn ${att.paid ? 'btn-green' : 'btn-gold'} btn-sm" onclick="toggleKassePaid('${att.id}')">
-        ${att.paid ? '✓ Bezahlt' : '💶 Als bezahlt markieren'}
-      </button>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm ${att.tabbed ? 'btn-gold' : 'btn-ghost'}" onclick="toggleModalTabbed('${att.id}')">
+          ${att.tabbed ? '📝 Angeschrieben ✓' : '📝 Anschreiben'}
+        </button>
+        <button type="button" class="btn ${att.paid ? 'btn-green' : 'btn-gold'} btn-sm" onclick="toggleKassePaid('${att.id}')">
+          ${att.paid ? '✓ Bezahlt' : '💶 Bezahlt'}
+        </button>
+      </div>
     </div>
 
-    ${appState.kasse.drinks.map(d => {
-      const q = (att.drinks && att.drinks[d.id]) || 0;
-      return `
-        <div class="drink-row">
-          <div>
-            <div style="font-weight:700; font-size:0.88rem;">${esc(d.name)}</div>
-            <div style="font-size:0.74rem; color:var(--text-muted);">${formatEuro(d.price)}</div>
+    <div class="segmented cols-2" style="margin-bottom:10px;">
+      <button type="button" class="seg-btn ${activeTab === 'drinks' ? 'active' : ''}" onclick="setKasseModalTab('drinks', '${att.id}')">🍻 Getränke</button>
+      <button type="button" class="seg-btn ${activeTab === 'tip' ? 'active-gold' : ''}" onclick="setKasseModalTab('tip', '${att.id}')">🪙 Trinkgeld</button>
+    </div>
+
+    ${activeTab === 'drinks' ? `
+      ${appState.kasse.drinks.map(d => {
+        const q = (att.drinks && att.drinks[d.id]) || 0;
+        return `
+          <div class="drink-row">
+            <div>
+              <div style="font-weight:700; font-size:0.88rem;">${esc(d.name)}</div>
+              <div style="font-size:0.74rem; color:var(--text-muted);">${formatEuro(d.price)}</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <button type="button" class="step-btn" onclick="changeKasseDrink('${att.id}', '${d.id}', -1)">−</button>
+              <strong style="min-width:22px; text-align:center;">${q}</strong>
+              <button type="button" class="step-btn plus" onclick="changeKasseDrink('${att.id}', '${d.id}', 1)">+</button>
+            </div>
           </div>
-          <div style="display:flex; align-items:center; gap:8px;">
-            <button type="button" class="step-btn" onclick="changeKasseDrink('${att.id}', '${d.id}', -1)">−</button>
-            <strong style="min-width:22px; text-align:center;">${q}</strong>
-            <button type="button" class="step-btn plus" onclick="changeKasseDrink('${att.id}', '${d.id}', 1)">+</button>
-          </div>
+        `;
+      }).join('')}
+    ` : `
+      <div class="tourney-box" style="margin:0;">
+        <div style="font-weight:800; font-size:0.9rem; color:var(--gold); margin-bottom:4px;">🪙 Trinkgeld erfassen</div>
+        <p style="font-size:0.76rem; color:var(--text-muted); margin:0 0 10px;">
+          Zählt zur heutigen Abend-Summe des Spielers, taucht aber <strong>nicht</strong> in der Getränke-Monatsabrechnung auf.
+        </p>
+        <div style="display:flex; justify-content:center; align-items:center; gap:12px; margin-bottom:12px;">
+          <button type="button" class="step-btn" onclick="addKasseTip('${att.id}', -0.5)">−</button>
+          <strong style="font-size:1.35rem; color:var(--gold-bright); min-width:84px; text-align:center;">${formatEuro(tipSum)}</strong>
+          <button type="button" class="step-btn plus" onclick="addKasseTip('${att.id}', 0.5)">+</button>
         </div>
-      `;
-    }).join('')}
+        <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:center; margin-bottom:10px;">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="addKasseTip('${att.id}', 0.5)">+0,50 €</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="addKasseTip('${att.id}', 1)">+1,00 €</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="addKasseTip('${att.id}', 2)">+2,00 €</button>
+          <button type="button" class="btn btn-red btn-sm" onclick="setKasseTipExact('${att.id}', 0)">0 €</button>
+        </div>
+        <label class="field-label" for="kasse-tip-exact-input">Genauer Trinkgeld-Betrag (€)</label>
+        <input type="number" step="0.50" min="0" value="${tipSum.toFixed(2)}" onchange="setKasseTipExact('${att.id}', this.value)" />
+      </div>
+    `}
 
     <div style="display:flex; justify-content:flex-end; margin-top:10px;">
+      <button type="button" class="btn btn-green" onclick="closeModal()">Fertig</button>
+    </div>
+  `);
+}
+
+function openGuestGroupModal() {
+  const guests = appState.kasse.attendees.filter(a => a.isGuest);
+  if (!guests.length) return;
+  const total = guests.reduce((acc, g) => acc + calcKasseAttendeeTotal(g), 0);
+  const allPaid = guests.every(g => Boolean(g.paid));
+  const anyTabbed = guests.some(g => Boolean(g.tabbed));
+
+  openModal(`
+    <h3 style="margin:0 0 6px;">👥 Gäste zahlen zusammen (${esc(appState.kasse.guestTeam || 'Gäste')})</h3>
+    <p style="font-size:0.78rem; color:var(--text-muted); margin:0 0 12px;">
+      Alle ${guests.length} ${guests.length === 1 ? 'Gast wird' : 'Gäste werden'} hier gemeinsam abgerechnet.
+    </p>
+
+    <div class="drink-row" style="margin-bottom:12px;">
+      <div>
+        <span style="font-size:0.72rem; color:var(--text-muted); display:block;">GAST-GESAMTSUMME</span>
+        <strong style="font-size:1.25rem; color:var(--gold);">${formatEuro(total)}</strong>
+      </div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm ${anyTabbed ? 'btn-gold' : 'btn-ghost'}" onclick="toggleGuestGroupTabbed(); openGuestGroupModal();">
+          ${anyTabbed ? '📝 Angeschrieben ✓' : '📝 Anschreiben'}
+        </button>
+        <button type="button" class="btn ${allPaid ? 'btn-green' : 'btn-gold'} btn-sm" onclick="toggleGuestGroupPaid()">
+          ${allPaid ? '✓ Gemeinsam bezahlt' : '💶 Gemeinsam bezahlen'}
+        </button>
+      </div>
+    </div>
+
+    <div style="display:grid; gap:6px; margin-bottom:12px;">
+      ${guests.map(g => `
+        <div class="drink-row" style="margin:0;">
+          <div>
+            <strong>${esc(g.name)}</strong>
+            ${Math.max(0, Number(g.tip || 0)) > 0 ? `<div style="font-size:0.72rem; color:var(--text-muted);">inkl. ${formatEuro(g.tip)} Trinkgeld</div>` : ''}
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <strong>${formatEuro(calcKasseAttendeeTotal(g))}</strong>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal(); openKasseBookingModal('${g.id}');">Buchen</button>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+
+    <div style="display:flex; justify-content:space-between; gap:8px;">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="setGuestPayMode('separate'); openGuestGroupModal();">Auf Einzel-Kacheln wechseln</button>
       <button type="button" class="btn btn-green" onclick="closeModal()">Fertig</button>
     </div>
   `);
@@ -4555,15 +4896,21 @@ function toggleKassePaid(attId) {
   const att = appState.kasse.attendees.find(a => a.id === attId);
   if (!att) return;
   att.paid = !att.paid;
+  if (att.paid) att.tabbed = false;
   persistState();
   openKasseBookingModal(attId);
   renderKasse();
 }
 
 function settleKasseEvening() {
-  appState.kasse.attendees.forEach(a => { a.paid = true; });
+  appState.kasse.attendees.forEach(a => {
+    a.paid = true;
+    a.tabbed = false;
+  });
   appState.kasse.history.unshift({
     date: appState.kasse.date || offsetISO(0),
+    type: appState.kasse.type || 'Ligaspiel',
+    guestTeam: appState.kasse.guestTeam || '',
     attendees: JSON.parse(JSON.stringify(appState.kasse.attendees))
   });
   appState.kasse.attendees = [];
@@ -4610,9 +4957,12 @@ Object.assign(window, turnierModule, {
   openPlayerProfileModal, openPlayerEditModal, selectEditCardTheme, uploadPlayerPhoto, removePlayerPhoto, savePlayerProfile,
   openAddPlayerModal, confirmAddKaderPlayer, deletePlayerFromKader,
   unlockKasse, lockKasse, setKasseSubTab, setKasseReportMonth, copyKasseMonthlyList,
-  updateKasseDate, updateKasseGuestTeam, toggleKasseAttendee, addKasseGuestPlayer,
+  updateKasseDate, updateKasseType, updateKasseGuestTeam, setGuestPayMode,
+  toggleAttendeeTabbed, toggleGuestGroupTabbed, toggleGuestGroupPaid, remindOpenKassePayers,
+  toggleKasseAttendee, addKasseGuestPlayer,
   addKasseDrink, toggleKasseDrinkCrate, deleteKasseDrink,
-  openKasseBookingModal, changeKasseDrink, toggleKassePaid,
+  setKasseModalTab, addKasseTip, setKasseTipExact, toggleModalTabbed,
+  openKasseBookingModal, openGuestGroupModal, changeKasseDrink, toggleKassePaid,
   settleKasseEvening, clearKasseEvening, saveKassePin, updateKasseDrinkPrice, exportFullBackup
 });
 
