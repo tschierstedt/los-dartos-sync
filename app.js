@@ -5,7 +5,7 @@
    Schritt 2: Persönlicher 4-stelliger PIN-Login & Profilschutz im Kader
    Schritt 3: Offizielles Ankündigungsfenster (Home) + Pro Ultimate Darts Cards
    Schritt 4: Kasse – Getränke-Monatsabrechnung mit 24er-Kisten-Umrechnung
-   Schritt 5: OneSignal Web-Push Integration (SDK v16 + Spieler-Tags)
+   Schritt 5: OneSignal Web-Push Integration (SDK v16 + Spieler-Tags + Netlify Function)
    Schritt 6: Vergangene Spiele einklappbar + Direkte Abstimmung/Details auf Home
    Schritt 7: Komplettes Pokal-System im Spielplan & Tabellen-Tab
    Schritt 8: Offizielle Ankündigungen im Benachrichtigungs-Center & Glocken-Badge
@@ -604,7 +604,7 @@ function canEditPlayer(playerId) {
 }
 
 /* ============================================================================
-   ONESIGNAL WEB-PUSH INTEGRATION (SDK v16 + SPIELER-TAGS)
+   ONESIGNAL WEB-PUSH INTEGRATION (SDK v16 + SPIELER-TAGS + NETLIFY FUNCTION)
    ============================================================================ */
 let oneSignalInstance = null;
 
@@ -729,6 +729,28 @@ async function disableOneSignalPush() {
     showToast('Push-Benachrichtigungen pausiert');
   } catch (err) {
     console.warn('OneSignal Opt-Out Fehler:', err);
+  }
+}
+
+async function sendRemotePushNotification(title, message, url = 'https://tschierstedt.github.io/los-dartos-sync/') {
+  if (!PUSH_ENDPOINT_URL) return false;
+  try {
+    const res = await fetch(PUSH_ENDPOINT_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ title, message, url })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data?.ok === false) {
+      console.warn('OneSignal Push über Netlify fehlgeschlagen:', res.status, data);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('OneSignal Push Netzwerkfehler:', err);
+    return false;
   }
 }
 
@@ -999,7 +1021,11 @@ async function initFirebaseLiveSync() {
               appState.announcement.id !== prevAnnId &&
               appState.announcement.author !== ui.currentUser
             ) {
-              triggerAppNotification('📢 Offizielle Vereins-Ansage', appState.announcement.title || appState.announcement.text.slice(0, 60));
+              triggerAppNotification(
+                '📢 Offizielle Vereins-Ansage',
+                appState.announcement.title || appState.announcement.text.slice(0, 60),
+                { sendRemotePush: false }
+              );
             } else if (
               appState.notifConfig?.appointments !== false &&
               (appState.appointments || []).length > prevAptsCount
@@ -1010,12 +1036,16 @@ async function initFirebaseLiveSync() {
                 const label = diff > 1
                   ? `${diff} neue Termine angelegt (${newestApt.title})`
                   : `${newestApt.title} (${fmtDate(newestApt.date)})`;
-                triggerAppNotification('📆 Neuer Vereins-Termin', label);
+                triggerAppNotification('📆 Neuer Vereins-Termin', label, { sendRemotePush: false });
               }
             } else if (appState.pinboard.length > prevPins && appState.notifConfig?.pinboard) {
               const newest = appState.pinboard[0];
               if (newest && newest.author !== ui.currentUser) {
-                triggerAppNotification('📌 Neue Pinnwand-Nachricht', `${newest.author}: ${newest.text.slice(0, 60)}`);
+                triggerAppNotification(
+                  '📌 Neue Pinnwand-Nachricht',
+                  `${newest.author}: ${newest.text.slice(0, 60)}`,
+                  { sendRemotePush: false }
+                );
               }
             }
           }
@@ -1251,12 +1281,16 @@ function manualSyncNow() {
 /* ============================================================================
    BENACHRICHTIGUNGEN, ONESIGNAL PUSH & ABSTIMMUNGS-ERINNERUNG
    ============================================================================ */
-function triggerAppNotification(title, body) {
+function triggerAppNotification(title, body, options = {}) {
+  const { sendRemotePush = false, url = 'https://tschierstedt.github.io/los-dartos-sync/' } = options;
   showToast(`${title}: ${body}`);
   if ('Notification' in window && Notification.permission === 'granted') {
     try {
       new Notification(title, { body });
     } catch (e) {}
+  }
+  if (sendRemotePush && appState.notifConfig?.enabled !== false) {
+    sendRemotePushNotification(title, body, url);
   }
 }
 
@@ -1333,7 +1367,7 @@ function checkVotingReminders(forceNotify = false) {
 
   if (openEvents.length === 0 && openApts.length === 0) {
     if (forceNotify && hasUnreadAnn) {
-      triggerAppNotification('📢 Ungelesene Vereins-Ansage', annNotif.title);
+      triggerAppNotification('📢 Ungelesene Vereins-Ansage', annNotif.title, { sendRemotePush: false });
       return;
     }
     if (forceNotify) showToast('Alle anstehenden Spiele & Termine sind abgestimmt! 🎯');
@@ -1348,13 +1382,15 @@ function checkVotingReminders(forceNotify = false) {
       const nextEv = openEvents.sort((a, b) => a.date.localeCompare(b.date))[0];
       triggerAppNotification(
         '⏰ Spiel-Abstimmung offen',
-        `Bitte noch für ${fmtDate(nextEv.date)} vs. ${nextEv.opponent} abstimmen!`
+        `Bitte noch für ${fmtDate(nextEv.date)} vs. ${nextEv.opponent} abstimmen!`,
+        { sendRemotePush: false }
       );
     } else if (openApts.length > 0) {
       const nextApt = openApts.sort((a, b) => a.date.localeCompare(b.date))[0];
       triggerAppNotification(
         '📆 Termin-Rückmeldung offen',
-        `Bitte noch für ${nextApt.title} (${fmtDate(nextApt.date)}) abstimmen!`
+        `Bitte noch für ${nextApt.title} (${fmtDate(nextApt.date)}) abstimmen!`,
+        { sendRemotePush: false }
       );
     }
   }
@@ -2117,7 +2153,7 @@ function saveAppointmentModal(id, isExisting) {
       createdAt: nowTimeLabel()
     });
     if (appState.notifConfig?.enabled && appState.notifConfig?.appointments !== false) {
-      triggerAppNotification('📆 Neuer Termin', `${title} (${fmtDate(data.date)})`);
+      triggerAppNotification('📆 Neuer Termin', `${title} (${fmtDate(data.date)})`, { sendRemotePush: true });
     }
   }
 
@@ -2304,7 +2340,7 @@ function confirmGenerateAppointments() {
   renderHome();
   updateHeaderNotifDot();
   if (appState.notifConfig?.enabled && appState.notifConfig?.appointments !== false) {
-    triggerAppNotification('📆 Neue Termine erstellt', `${createdCount}x ${title} hinzugefügt`);
+    triggerAppNotification('📆 Neue Termine erstellt', `${createdCount}x ${title} hinzugefügt`, { sendRemotePush: true });
   } else {
     showToast(`${createdCount} Termine erstellt! 📆`);
   }
@@ -2424,7 +2460,16 @@ function saveAnnouncement() {
   closeModal();
   renderHome();
   updateHeaderNotifDot();
-  showToast('Offizielle Ankündigung veröffentlicht! 📢');
+
+  if (appState.notifConfig?.enabled !== false && appState.notifConfig?.announcements !== false) {
+    triggerAppNotification(
+      level === 'important' ? '🚨 Wichtige Vereins-Ansage' : '📢 Neue Vereins-Ankündigung',
+      title || text.slice(0, 80),
+      { sendRemotePush: true }
+    );
+  } else {
+    showToast('Offizielle Ankündigung veröffentlicht! 📢');
+  }
 }
 
 function hideAnnouncement() {
@@ -4364,7 +4409,7 @@ function exportFullBackup() {
 Object.assign(window, turnierModule, {
   switchView, closeModal, manualSyncNow,
   openNotificationModal, updateNotifSetting, checkVotingReminders, updateHeaderNotifDot,
-  enableOneSignalPush, disableOneSignalPush,
+  enableOneSignalPush, disableOneSignalPush, sendRemotePushNotification,
   openUserSwitcherModal, openAccountModal, openUserSelectionModal, selectPlayerForLogin,
   openPinSetupModal, confirmPinSetup, openPinVerifyModal, confirmPinVerify,
   openChangeOwnPinModal, confirmChangeOwnPin, resetPlayerPinByAdmin, logoutCurrentUser,
