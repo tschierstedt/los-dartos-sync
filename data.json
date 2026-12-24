@@ -1,10 +1,102 @@
 {
-  "updatedAt": "2026-12-24T05:44:29.231Z",
+  "updatedAt": "2026-12-24T13:46:08.580Z",
   "source": {
     "hhedlTable": "https://www.hhedl.de/tabellen.php?liga=4",
     "hhedlSchedule": "https://www.hhedl.de/spieltage.php?liga=4&spieltag=1..30",
     "hhedlPokal": "https://www.hhedl.de/pokal.php",
     "edelTable": "https://portal.3k-darts.com/frontend/events/11/event/8561/table"
+  },
+  "teams": {
+    "Portugal DC": {
+      "venue": "",
+      "address": "",
+      "captains": "",
+      "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=1106"
+    },
+    "Los Dartos": {
+      "venue": "",
+      "address": "",
+      "captains": "",
+      "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=1046"
+    },
+    "Casa Lions": {
+      "venue": "",
+      "address": "",
+      "captains": "",
+      "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=1173"
+    },
+    "Rising Fights": {
+      "venue": "",
+      "address": "",
+      "captains": "",
+      "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=977"
+    },
+    "Burning Darts": {
+      "venue": "",
+      "address": "",
+      "captains": "",
+      "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=758"
+    },
+    "Vikings": {
+      "venue": "",
+      "address": "",
+      "captains": "",
+      "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=935"
+    },
+    "Die Unvergesslichen": {
+      "venue": "",
+      "address": "",
+      "captains": "",
+      "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=982"
+    },
+    "Havanna's": {
+      "venue": "",
+      "address": "",
+      "captains": "",
+      "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=1137"
+    },
+    "Projekt Chaos": {
+      "venue": "",
+      "address": "",
+      "captains": "",
+      "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=1284"
+    },
+    "Uetersener Hafensänger": {
+      "venue": "",
+      "address": "",
+      "captains": "",
+      "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=1245"
+    },
+    "Die Dart Deppen": {
+      "venue": "",
+      "address": "",
+      "captains": "",
+      "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=255"
+    },
+    "Uetersener Jungs": {
+      "venue": "",
+      "address": "",
+      "captains": "",
+      "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=622"
+    },
+    "Die Giftzwerge": {
+      "venue": "",
+      "address": "",
+      "captains": "",
+      "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=1080"
+    },
+    "Dart Fighter": {
+      "venue": "",
+      "address": "",
+      "captains": "",
+      "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=1187"
+    },
+    "Nicole's Dragons": {
+      "venue": "",
+      "address": "",
+      "captains": "",
+      "hhedlUrl": "https://www.hhedl.de/team_stats.php?team=1274"
+    }
   },
   "hhedl": {
     "table": [
