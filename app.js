@@ -33,7 +33,7 @@ const SEEN_ANN_KEY = 'los_dartos_seen_announcement_v1';
 const DEFAULT_SYNC_URL = 'https://raw.githubusercontent.com/tschierstedt/los-dartos-sync/main/data.json';
 const FIREBASE_APP_ID = 'los-dartos-app';
 const ONESIGNAL_APP_ID = 'c543a4c6-6818-4c5a-9fec-b5b32f632479';
-const PUSH_ENDPOINT_URL = 'https://netlify-2wli.netlify.app/.netlify/functions/send-push';
+const PUSH_ENDPOINT_URL = 'https://netlify-2m1i.netlify.app/.netlify/functions/send-push';
 const firebaseConfig = {
   apiKey: "AIzaSyAdaxmEL9TudtNkjqjEYDhuIMYHeJgp73M",
   authDomain: "los-dartos-app.firebaseapp.com",
