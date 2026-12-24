@@ -7,10 +7,6 @@ const HHEDL_POKAL_URL = 'https://www.hhedl.de/pokal.php';
 const EDEL_TABLE_URL = 'https://portal.3k-darts.com/frontend/events/11/event/8561/table';
 const TEAM_NAME = 'Los Dartos';
 
-/**
- * Lädt eine eventuell bereits vorhandene data.json als Fallback,
- * damit bei einem kurzzeitigen Ausfall keine alten Daten verloren gehen.
- */
 function loadExistingData() {
   try {
     if (fs.existsSync('data.json')) {
@@ -28,9 +24,6 @@ function loadExistingData() {
   };
 }
 
-/**
- * Liest die aktuelle Tabelle der HHEDL Staffel 3A sowie die Links zu den Team-Seiten aus.
- */
 async function scrapeHHEDLTable(page) {
   console.log('Lade HHEDL Tabelle:', HHEDL_TABLE_URL);
   await page.goto(HHEDL_TABLE_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -82,7 +75,8 @@ async function scrapeHHEDLTable(page) {
 }
 
 /**
- * Besucht jede HHEDL-Teamseite und extrahiert Spielort, Adresse, Kapitän(e) und Link.
+ * Liest auf team_stats.php Ansprechpartner (Kapitän / Co-Kapitän),
+ * Spielstätte (HEIMSPIELE + HEIMSPIELTAG) und den direkten Google-Maps-Link aus.
  */
 async function scrapeHHEDLTeams(page, teamLinks = [], existingTeams = {}) {
   const teams = { ...existingTeams };
@@ -99,63 +93,84 @@ async function scrapeHHEDLTeams(page, teamLinks = [], existingTeams = {}) {
       await page.waitForTimeout(400);
 
       const info = await page.evaluate(() => {
-        const bodyText = (document.body?.innerText || '').replace(/\r/g, '');
-        const lines = bodyText
-          .split('\n')
-          .map(l => l.replace(/\s+/g, ' ').trim())
-          .filter(Boolean);
+        const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+        const ignoreValues = new Set(['öffnen', 'öffnet', 'details', 'info', 'mehr', 'ansicht', '-']);
 
-        // 1) Tabellenzeilen mit Label -> Wert auslesen
-        const pairs = [];
-        for (const tr of Array.from(document.querySelectorAll('table tr'))) {
-          const cells = Array.from(tr.querySelectorAll('th, td'))
-            .map(c => (c.innerText || '').replace(/\s+/g, ' ').trim())
-            .filter(Boolean);
-          if (cells.length >= 2) {
-            pairs.push({ key: cells[0].toLowerCase(), val: cells.slice(1).join(' · ') });
-          }
-        }
-
-        // 2) Textzeilen mit "Label: Wert" ergänzen
-        for (let i = 0; i < lines.length; i++) {
-          const m = lines[i].match(/^([^:]{2,32}):\s*(.*)$/);
-          if (m) {
-            const key = m[1].trim().toLowerCase();
-            let val = m[2].trim();
-            if (!val && lines[i + 1] && !lines[i + 1].includes(':')) {
-              val = lines[i + 1].trim();
-            }
-            if (val) pairs.push({ key, val });
-          }
-        }
-
-        const findByKeys = (regex) => {
-          const found = pairs
-            .filter(p => regex.test(p.key) && p.val && p.val !== '-')
-            .map(p => p.val);
-          return Array.from(new Set(found));
+        const isMapsHref = (href) => {
+          if (!href) return false;
+          return /maps\.google\.|google\.com\/maps|goo\.gl\/maps|maps\.app\.goo\.gl/i.test(href);
         };
 
-        const venueHits = findByKeys(/spielort|lokal|spielstätte|gaststätte|clubheim|vereinsheim|heimspielort/i);
-        const addressHits = findByKeys(/adresse|anschrift|straße|strasse|ort|plz/i);
-        const captainHits = findByKeys(/kapitän|captain|spielführer|ansprechpartner|teamchef|mannschaftsführer/i);
+        const boxes = Array.from(document.querySelectorAll('div, section, article, li, td'));
+        const leafBoxes = boxes.filter(el => {
+          const txt = clean(el.innerText);
+          if (!txt || txt.length > 220) return false;
+          const childMatchCount = Array.from(el.children).filter(ch => clean(ch.innerText).length > 0).length;
+          return childMatchCount >= 1 && childMatchCount <= 4;
+        });
 
-        let venue = venueHits[0] || '';
-        let address = addressHits.join(', ');
-        let captains = captainHits.join(' / ');
+        let captain = '';
+        let coCaptain = '';
+        let homeVenue = '';
+        let homeDay = '';
+        let mapsUrl = '';
+        let lokalaushangUrl = '';
 
-        // Fallback für Adresse: Deutsche PLZ (5 Ziffern + Ort) + ggf. vorherige Straßenzeile
-        if (!address) {
-          const plzIdx = lines.findIndex(l => /\b\d{5}\s+[A-Za-zÄÖÜäöüß\-]{2,}/.test(l));
-          if (plzIdx !== -1) {
-            const plzLine = lines[plzIdx].replace(/^(Adresse|Anschrift|Ort)\s*:\s*/i, '').trim();
-            const prevLine = plzIdx > 0 ? lines[plzIdx - 1] : '';
-            const looksLikeStreet = /\d/.test(prevLine) && prevLine.length < 60 && !/tel|fax|mail|http|kapitän/i.test(prevLine);
-            address = looksLikeStreet ? `${prevLine}, ${plzLine}` : plzLine;
+        for (const box of leafBoxes) {
+          const lines = (box.innerText || '')
+            .split('\n')
+            .map(l => clean(l))
+            .filter(l => l && !ignoreValues.has(l.toLowerCase()));
+
+          if (lines.length < 2) continue;
+          const label = lines[0].toLowerCase();
+          const val = lines.slice(1).join(' · ');
+
+          if (/^kapitän$/i.test(label) && !captain) {
+            captain = val;
+          } else if (/^(co-kapitän|cokapitän|stellv\.?\s*kapitän)$/i.test(label) && !coCaptain) {
+            coCaptain = val;
+          } else if (/^heimspiele?$/i.test(label) && !homeVenue) {
+            homeVenue = val;
+            const anchors = Array.from(box.querySelectorAll('a[href]'));
+            const mapAnchor = anchors.find(a => isMapsHref(a.href));
+            if (mapAnchor) {
+              mapsUrl = mapAnchor.href;
+            } else if (anchors[0] && anchors[0].href && !anchors[0].href.startsWith('javascript:')) {
+              mapsUrl = anchors[0].href;
+            }
+          } else if (/^heimspieltag$/i.test(label) && !homeDay) {
+            homeDay = val;
+          } else if (/lokalaushang/i.test(label) && !lokalaushangUrl) {
+            const a = box.querySelector('a[href]');
+            if (a && a.href && !a.href.startsWith('javascript:')) {
+              lokalaushangUrl = a.href;
+            }
           }
         }
 
-        return { venue, address, captains };
+        // Sicherheitshalber nach jedem Google-Maps-Link auf der Seite suchen, falls noch leer
+        if (!mapsUrl) {
+          const anyMapLink = Array.from(document.querySelectorAll('a[href]')).find(a => isMapsHref(a.href));
+          if (anyMapLink) mapsUrl = anyMapLink.href;
+        }
+
+        const captainParts = [
+          captain ? `${captain} (Kapitän)` : '',
+          coCaptain ? `${coCaptain} (Co-Kapitän)` : ''
+        ].filter(Boolean);
+
+        const venueFull = homeVenue
+          ? (homeDay ? `${homeVenue} (${homeDay})` : homeVenue)
+          : '';
+
+        return {
+          venue: venueFull,
+          address: '',
+          captains: captainParts.join(' · '),
+          mapsUrl,
+          lokalaushangUrl
+        };
       });
 
       const prev = teams[item.team] || {};
@@ -163,6 +178,8 @@ async function scrapeHHEDLTeams(page, teamLinks = [], existingTeams = {}) {
         venue: info.venue || prev.venue || '',
         address: info.address || prev.address || '',
         captains: info.captains || prev.captains || '',
+        mapsUrl: info.mapsUrl || prev.mapsUrl || '',
+        lokalaushangUrl: info.lokalaushangUrl || prev.lokalaushangUrl || '',
         hhedlUrl: item.url
       };
     } catch (err) {
@@ -174,10 +191,6 @@ async function scrapeHHEDLTeams(page, teamLinks = [], existingTeams = {}) {
   return teams;
 }
 
-/**
- * Liest alle Spieltage 1 bis 30 der HHEDL Staffel 3A aus und filtert
- * die Spiele von Los Dartos heraus.
- */
 async function scrapeHHEDLSchedule(page) {
   console.log('Lade HHEDL Spieltage 1 bis 30...');
   const matches = [];
@@ -313,10 +326,6 @@ async function scrapeHHEDLSchedule(page) {
   return matches;
 }
 
-/**
- * Hilfsfunktion: Extrahiert alle Pokalspiele von Los Dartos aus der aktuell
- * geladenen Seite (sowohl aus <table>-Zeilen als auch aus Karten/Div-Blöcken).
- */
 async function extractPokalMatchesFromCurrentPage(page, fallbackRound = '') {
   return page.evaluate(({ teamName, fallbackRoundLabel }) => {
     const results = [];
@@ -566,10 +575,6 @@ async function extractPokalMatchesFromCurrentPage(page, fallbackRound = '') {
   }, { teamName: TEAM_NAME, fallbackRoundLabel: fallbackRound });
 }
 
-/**
- * Liest alle Pokalrunden auf hhedl.de/pokal.php (inkl. Runden-Links & Dropdowns) aus
- * und filtert die Begegnungen von Los Dartos heraus.
- */
 async function scrapeHHEDLPokal(page) {
   console.log('Lade HHEDL Pokal:', HHEDL_POKAL_URL);
   await page.goto(HHEDL_POKAL_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -621,9 +626,6 @@ async function scrapeHHEDLPokal(page) {
   return allMatches;
 }
 
-/**
- * Liest Tabelle und Spielplan der EDEL auf 3K-Darts aus.
- */
 async function scrapeEDEL(page) {
   console.log('Lade EDEL (3K-Darts):', EDEL_TABLE_URL);
   await page.goto(EDEL_TABLE_URL, { waitUntil: 'domcontentloaded', timeout: 45000 });
