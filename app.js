@@ -21,6 +21,7 @@
    Schritt 15: TSV-Korrekturfunktion, digitale Münz-/Scheinkasse mit Gegenrechnung
                & eigener Reiter für 15 € Steckgeldpauschale je Gegner
    Schritt 16: Monat löschen (mit Bestätigung & Kassen-PIN) + Testmonat-Generator
+   Schritt 17: Zuverlässiger Cloud-Save mit Retry & Pinnwand-Merge gegen Datenverlust
    ============================================================================ */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -484,7 +485,7 @@ function getAboutPhotoSrc(entry) {
 
 function createDefaultState() {
   return {
-    schemaVersion: 20,
+    schemaVersion: 21,
     cleanedPlaceholdersV1: true,
     homeCardOrder: ['games', 'appointments', 'pinboard', 'about'],
     homeVenue: { ...DEFAULT_HOME_VENUE },
@@ -945,6 +946,7 @@ let isApplyingRemote = false;
 let postBootStarted = false;
 let lastLocalMutationAt = 0;
 let pendingWriteUntil = 0;
+let cloudRetryTimer = null;
 
 function buildSlimStateForCloud(st) {
   const clone = JSON.parse(JSON.stringify(st));
@@ -1114,6 +1116,19 @@ function finishAppBoot(startExternalSyncNow) {
   }
 }
 
+function mergeLocalPinboardIntoRemote(localPins, remotePins) {
+  const localUserPins = (localPins || []).filter(p => p && p.userCreated);
+  if (!localUserPins.length) return remotePins || [];
+  const merged = Array.isArray(remotePins) ? [...remotePins] : [];
+  const existingIds = new Set(merged.map(item => item && item.id).filter(Boolean));
+  for (const lp of localUserPins) {
+    if (!existingIds.has(lp.id)) {
+      merged.unshift(lp);
+    }
+  }
+  return merged;
+}
+
 async function initFirebaseLiveSync() {
   const statusEl = document.getElementById('liveSyncStatus');
 
@@ -1211,6 +1226,9 @@ async function initFirebaseLiveSync() {
 
         try {
           const parsed = ensureStateIntegrity(JSON.parse(remoteData.payload));
+          const hadUnsyncedPins = (appState.pinboard || []).some(p => p && p.userCreated && !(parsed.pinboard || []).some(rp => rp && rp.id === p.id));
+          parsed.pinboard = mergeLocalPinboardIntoRemote(appState.pinboard, parsed.pinboard);
+
           isApplyingRemote = true;
           const prevPins = appState.pinboard.length;
           const prevAptsCount = (appState.appointments || []).length;
@@ -1285,6 +1303,10 @@ async function initFirebaseLiveSync() {
             updateHeaderNotifDot();
             if (cloudWriteAllowed) checkBirthdayNotifications();
           }
+
+          if (hadUnsyncedPins && cloudWriteAllowed) {
+            setTimeout(() => persistState(), 250);
+          }
         } catch (err) {
           console.warn('Remote-Parsing Fehler:', err);
         } finally {
@@ -1306,11 +1328,34 @@ async function initFirebaseLiveSync() {
   }
 }
 
+async function writeStateDocWithRetry(stateDocRef, docBody, retriesLeft = 1) {
+  try {
+    await setDoc(stateDocRef, docBody);
+    pendingWriteUntil = Math.min(pendingWriteUntil, Date.now() + 500);
+    return true;
+  } catch (err) {
+    if (retriesLeft > 0) {
+      await new Promise(resolve => setTimeout(resolve, 900));
+      return writeStateDocWithRetry(stateDocRef, docBody, retriesLeft - 1);
+    }
+    pendingWriteUntil = Math.max(pendingWriteUntil, Date.now() + 4000);
+    console.warn('Firestore Schreibfehler:', err);
+    showToast('Cloud-Sync verzögert – lokal gespeichert, versuche erneut...');
+    clearTimeout(cloudRetryTimer);
+    cloudRetryTimer = setTimeout(() => {
+      if (firebaseReady && db && auth?.currentUser && cloudWriteAllowed && !isApplyingRemote) {
+        setDoc(stateDocRef, docBody).catch(() => {});
+      }
+    }, 3500);
+    return false;
+  }
+}
+
 function persistState() {
   const slimState = buildSlimStateForCloud(appState);
   if (!isApplyingRemote) {
     lastLocalMutationAt = Date.now();
-    pendingWriteUntil = lastLocalMutationAt + 2500;
+    pendingWriteUntil = lastLocalMutationAt + 3500;
   }
 
   try {
@@ -1329,19 +1374,13 @@ function persistState() {
     showToast('Warnung: Datenpaket sehr groß! Bitte alte Fotos/Verläufe prüfen.');
   }
 
-  setDoc(stateDocRef, {
+  const docBody = {
     updatedAt: writeStamp,
     updatedBy: ui.currentUser || 'unbekannt',
     payload: payloadStr
-  })
-    .then(() => {
-      pendingWriteUntil = Math.min(pendingWriteUntil, Date.now() + 400);
-    })
-    .catch(err => {
-      pendingWriteUntil = 0;
-      console.warn('Firestore Schreibfehler:', err);
-      showToast('Speicherfehler in der Cloud – bitte Netz prüfen');
-    });
+  };
+
+  writeStateDocWithRetry(stateDocRef, docBody, 1);
 }
 
 /* ============================================================================
@@ -4306,7 +4345,6 @@ function remindOpenKassePayers() {
   );
 }
 
-/* --- Digitale Münz- & Scheinkasse --- */
 function calcCashBoxTotals() {
   const box = appState.kasse?.cashBox || { coins: {}, bills: {} };
   let coinsSum = 0;
@@ -4361,7 +4399,6 @@ function resetCashBoxCounts() {
   showToast('Geldkasse auf 0,00 € zurückgesetzt');
 }
 
-/* --- Steckgeldpauschale (15 € je Gegner) --- */
 function calcSteckgeldTotal() {
   const sg = appState.kasse?.steckgeld || {};
   let paidTeams = 0;
@@ -4415,7 +4452,6 @@ function removeSteckgeldTeam(teamName) {
   showToast(`${teamName} aus Steckgeld-Liste entfernt`);
 }
 
-/* --- TSV- & Team-Monatsabrechnung inkl. manueller TSV-Korrektur --- */
 function getTsvAdjKey(ym, drinkId) {
   return `${ym}::${drinkId}`;
 }
@@ -4481,7 +4517,6 @@ function resetTsvAdjustment(ym, drinkId, drinkName) {
   showToast(`${drinkName} auf Automatik zurückgesetzt`);
 }
 
-/* --- Testmonat erstellen & Monat löschen (mit Bestätigung + Kassen-PIN) --- */
 function openCreateTestMonthModal() {
   const currentYm = ui.kasseReportMonth || (appState.kasse.date || offsetISO(0)).slice(0, 7);
   const suggestedTestYm = currentYm === '2099-12' ? '2099-11' : '2099-12';
